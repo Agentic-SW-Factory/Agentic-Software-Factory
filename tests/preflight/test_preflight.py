@@ -23,6 +23,7 @@ from kitlib.preflight import configline, hooks, lockline, machine, nextblock, re
 from kitlib.worktree import remove_checks
 from tests import gitfixture
 from tests.home import PM_REPO_FENCE_ENV, machine_config
+from tests.platforms import windows_only
 from tools import preflight
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -32,7 +33,7 @@ CODEMAP = 'python tools/codemap.py -C "D:/src/Repo/.claude/worktrees/y"'    # Th
 def kit(name, root):
     """How the report names the tool `name` of the kit at `root`: every command it prints runs the
     kit's own tools (nextblock.command over the kit's tools folder)."""
-    return nextblock.command(root.replace('\\', '/') + '/tools', name)
+    return nextblock.command(root.replace('\\', '/') + '/tools', name, kitroot.python())
 FREE = {'at': '2026-10-07T12:00:00Z', 'slots': {'cpu': [{'slot': i, 'holder': None} for i in range(4)],
                                                 'gpu': [{'slot': i, 'holder': None} for i in range(2)]},
         'runs': [], 'queue': {'entries': [], 'error': None}, 'holds': [], 'holds_error': None}
@@ -976,6 +977,7 @@ class TheReportHookScope(Fixture):
         self.assertIs(sys.modules['hs_pkg'], kit_pkg)
         self.assertIs(sys.modules['hs_pkg.sub'], kit_sub)
 
+    @windows_only('CPython imports .pyw files only on Windows')
     def test_a_pyw_sibling_displaces_the_kits_module(self):
         kit = self.outside('hs_pyw')
         with open(os.path.join(self.tools, 'hs_pyw.pyw'), 'w', encoding='utf-8') as fh:
