@@ -9,7 +9,7 @@ machine. Status read from the code at the base of the work that cut it down.
 
 Goal (the owner's): the whole kit runs on Linux out of the box, on any distribution, at parity with
 Windows; macOS is out. Peer messaging comes after parity. The bridge stays Windows only. CI for Linux
-and Windows is a later phase. Windows behaviour does not change: each slice keeps the Windows path as
+and Windows is slice 17. Windows behaviour does not change: each slice keeps the Windows path as
 it was and is proved with the existing Windows suite.
 
 ## Open slices
@@ -23,13 +23,17 @@ it was and is proved with the existing Windows suite.
     `kitlib/machinesetup/procwatch.py`. Risk High (networking).
 16. **Docs, the rest.** The owner setup docs' Linux blocks, and sorting the docs that mention
     PowerShell: most are Windows-internal and should say so.
-17. **CI legs.** There is no `.github`. `.github/workflows/` legs on the owner's self-hosted Linux
-    runner (any Linux build, a VM included; real hardware and GPUs) and a Windows leg, Python at the
-    version the kit runs on, git configured with a throwaway identity. The Linux leg starts as the
-    ratchet (tools/ci_ratchet.py; docs/test-tools.md "Platform markers and the ratchet"), moves to
-    `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile. CI adds only strictness:
-    nothing in the landing path reads it until the owner says so. Proof: the Linux leg is green on
-    the baseline and a planted failure fails it.
+17. **CI legs.** Stage 1 is built: `.github/workflows/kit-ci.yml`, one job `linux` on the owner's
+    self-hosted runner labelled `kit-ci`, runs the ratchet (tools/ci_ratchet.py; docs/test-tools.md
+    "Platform markers and the ratchet") on every push to `kit/**` and `main`, under `python3.14`
+    with a throwaway git identity in its environment, then prints the containment tier and fails
+    when the run left a `pmkit-*` user unit or a python3 process behind
+    (`kitlib.tooldeps.linuxvm.leftovers_remote`). The Windows leg is the hosted `kit-gate.yml`
+    (docs/gate-run.md "The workflow contract"), diff-selected: by the owner's call no self-hosted
+    Windows job is added. CI adds only strictness: nothing in the landing path reads `kit-ci.yml`'s
+    runs until the owner says so (docs/gate-run.md "Owner steps"). Still open: the Linux leg moves
+    to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile; and its live proof
+    (below).
 
 ## Other open work
 
@@ -55,8 +59,12 @@ it was and is proved with the existing Windows suite.
 
 ## Live proofs still open
 
-Each is a manual run on a Linux machine (the reference VM below) until CI exists:
+Each is a manual run on a Linux machine (the reference VM below) until CI covers it:
 
+- The Linux CI leg (slice 17), unproven until it runs: on the owner's runner, a pushed tip's
+  `linux` job is green on the baseline, its containment line names the tier, its leftovers step
+  finds none; a throwaway branch with one failing test goes red with `NEW FAILURE:` and never
+  lands.
 - A landing end to end on a throwaway repository.
 - The VM's live /sys run (`tests/lock/test_layout_linux.py` `LiveSys`).
 - A timer fires once on the VM, and a cron entry on a box without user systemd.
