@@ -593,7 +593,16 @@ class GuestArgv(unittest.TestCase):
         self.assertIn(shlex.join(['bash', '-c', 'echo $HOME; exit 3']) + '; rc=$?;', text)
         self.assertIn(linuxvm.PROBE_LINE, text)
         self.assertTrue(text.endswith('exit $rc; }'))
-        self.assertIn("pgrep -u kitvm -af '[p]ython3'", linuxvm.collect_remote('s1'))
+
+    def test_the_collect_removes_the_run_folder_then_lists_the_leftovers(self):
+        self.assertEqual(linuxvm.collect_remote('s1'),
+                         "rm -rf ~/kit-runs/s1; systemctl --user list-units --all --no-legend "
+                         "'pmkit-*'; pgrep -u kitvm -af '[p]ython3'")
+
+    def test_the_leftovers_are_two_commands_for_the_user_named(self):
+        self.assertEqual(linuxvm.leftovers_remote('runner one'), [
+            "systemctl --user list-units --all --no-legend 'pmkit-*'",
+            "pgrep -u 'runner one' -af '[p]ython3'"])
 
     def test_sync_pipes_git_archive_of_the_commit_into_ssh_tar(self):
         slot = GuestSlot()

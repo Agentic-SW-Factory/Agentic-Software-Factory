@@ -131,10 +131,18 @@ def command_remote(slug, words):
             'exit $rc; }' % (slug, shlex.join(list(words)), PROBE_LINE))
 
 
+def leftovers_remote(user):
+    """The two shell commands that list what a run left behind for `user`: its pmkit-* user units,
+    then its python3 processes, one line each. Kept apart so a caller can tell a systemctl that
+    cannot reach the user bus (non-zero) from pgrep's 1 (no process). The CI workflow's leftovers
+    step runs them on its runner (docs/gate-run.md "Owner steps")."""
+    # '[p]ython3': the pattern does not match the shell's own command line, which holds it
+    return ["systemctl --user list-units --all --no-legend 'pmkit-*'",
+            "pgrep -u %s -af '[p]ython3'" % shlex.quote(user)]
+
+
 def collect_remote(slug):
-    # '[p]ython3': the pattern does not match the remote shell's own command line, which holds it
-    return ("rm -rf ~/kit-runs/%s; systemctl --user list-units --all --no-legend 'pmkit-*'; "
-            "pgrep -u %s -af '[p]ython3'" % (slug, USER))
+    return '; '.join(['rm -rf ~/kit-runs/%s' % slug] + leftovers_remote(USER))
 
 
 class Guest(object):
