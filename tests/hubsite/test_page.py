@@ -4290,6 +4290,26 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/coordinators/start", {"repo": "C", "account": "1"}]])
         self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
+    def test_an_unstarted_account_pick_survives_a_lock_redraw(self):
+        coords = dict(coordinators_answer(), accounts=[{"n": "1", "signed_in": True, "plain_trusted": True},
+                                                       {"n": "3", "signed_in": True, "plain_trusted": True}])
+        src = """
+            const listed = SETS, coords = COORDS;
+            server.route = c => c.path === "/settings" ? { status: 200, body: listed }
+              : c.path === "/lock/view" ? { status: 200, body: LOCK }
+              : c.path === "/coordinators" ? { status: 200, body: coords } : undefined;
+            await start(); await visible(true);
+            const s = $("#set-start-C-account"); s.value = "1"; await fire(s, "change");
+            const p = $("#set-plain-account"); p.value = "3"; await fire(p, "change");
+            lockMoved();
+            return { start: $("#set-start-C-account").value, plain: $("#set-plain-account").value,
+                     fresh: $("#set-start-C-account") !== s };
+        """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
+            "LOCK", json.dumps(lock_view(1)))
+        got = dom(src, snapshot(), hash="#settings")
+        self.assertTrue(got["fresh"], "the redraw built new selects")
+        self.assertEqual((got["start"], got["plain"]), ("1", "3"))
+
     def test_a_plain_session_starts_on_a_trusted_account_only(self):
         coords = coordinators_answer()
         coords["accounts"] = [{"n": "1", "signed_in": True, "plain_trusted": False},

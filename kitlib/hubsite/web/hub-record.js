@@ -266,9 +266,13 @@
     const running = Array.isArray(c.running) ? c.running : [], queued = Array.isArray(c.queued) ? c.queued : [];
     const starter = r => {
       if (!r.repo || !r.key || !sets.coords) return null;
-      const pick = el("select", {id: "set-start-" + r.repo + "-account", "aria-label": "Account to start " + r.repo + "'s coordinator on", disabled: !ready},
+      // the owner's pick is kept across a redraw (a lock change redraws Settings), as the plain start's is
+      const picks = sets.startPicks || (sets.startPicks = {});
+      const pick = el("select", {id: "set-start-" + r.repo + "-account", "aria-label": "Account to start " + r.repo + "'s coordinator on", disabled: !ready,
+        onchange: e => { picks[r.repo] = e.target.value; }},
         el("option", {value: "auto", text: "auto (the launcher picks)"}),
         ...accounts.map(a => el("option", {value: String(a.n), text: "account " + a.n + (a.signed_in ? "" : " (not signed in)"), disabled: !a.signed_in})));
+      if (picks[r.repo] && (picks[r.repo] === "auto" || accounts.some(a => a.signed_in && String(a.n) === picks[r.repo]))) pick.value = picks[r.repo];
       const last = (c.last_start || {})[r.repo];
       return el("div", {class: "act"}, pick,
         el("button", {type: "button", id: "set-start-" + r.repo, text: queued.includes(r.repo) ? "Queued" : "Start",
