@@ -84,10 +84,6 @@ class Topic(Base):
         self.refused("A session named 'topic-brain-ui' is already running (PID 4242)")
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class Plain(Base):
     """AGENT_TEMP is set in a patched environment, and the user environment read is patched off."""
     NAME = 'plain-261010-120000-a1'
@@ -159,3 +155,12 @@ class Plain(Base):
         self.assertFalse(os.path.exists(self.sub))
         self.assertTrue(os.path.isdir(self.folder))
         self.assertIn('Launch failed; removed %s' % self.sub, e.lines)
+
+    def test_an_account_not_signed_in_is_refused_before_anything_is_made(self):
+        self.signed_out('2')
+        self.refused('not signed in', account='2')
+        self.assertFalse(os.path.exists(self.temp))
+
+
+if __name__ == '__main__':
+    unittest.main()

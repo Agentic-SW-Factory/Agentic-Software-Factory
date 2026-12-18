@@ -13,6 +13,7 @@ from unittest import mock
 from kitlib.config import user as kuser
 from kitlib.launcher import handoff, reboot
 from tests.home import machine_config
+from tests.launcher import fakes
 from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -68,6 +69,18 @@ class Handoff(unittest.TestCase):
         self.assertIn('Would set coordinators.json alpha = 2', out)
         with self.assertRaisesRegex(handoff.LaunchError, "entry 'odd' has no stem"):
             handoff.handoff(self.h.settings, self.host, 'odd', '2')
+
+    def test_all_skips_a_plain_entry_whose_folder_the_account_does_not_trust(self):
+        fakes.trust(self.h.accounts['3'][0])
+        fakes.sign_in(self.h.accounts['3'][0])
+        out = handoff.handoff(self.h.settings, self.host, all_=True, account='3')
+        self.assertIn('SKIP helper : account 3 does not trust %s, not handed off '
+                      '(trust it by hand, then hand it off alone)' % self.h.repos['alpha'], out)
+        self.assertEqual(self.h.read_state('sessions.json')['alpha']['account'], 3)
+        self.assertEqual(self.h.read_state('sessions.json')['helper']['account'], 2)
+        self.assertEqual([role_of(t) for t in self.host.opened], ['coordinator'])
+        with self.assertRaisesRegex(handoff.LaunchError, 'account 3 does not trust'):
+            handoff.handoff(self.h.settings, self.host, 'helper', '3')
 
     def test_all_skips_the_account_an_entry_is_on_and_what_if_writes_nothing(self):
         out = handoff.handoff(self.h.settings, self.host, all_=True, account='2', whatif=True)

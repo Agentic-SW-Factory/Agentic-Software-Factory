@@ -3604,6 +3604,16 @@ class MachineAccounts(unittest.TestCase):
                           {'n': '2', 'signed_in': True, 'plain_trusted': False},
                           {'n': '3', 'signed_in': False, 'plain_trusted': False}])
 
+    def test_the_default_account_reads_the_homes_file(self):
+        default = os.path.join(self.h.root, '.claude')
+        os.makedirs(default)
+        fakes.sign_in(default)
+        fakes.trust(default)                    # never read for ~/.claude
+        self.h.settings = lsettings.Settings(dict(self.h.obj, accounts={'9': [default]}), self.h.root)
+        self.assertEqual(apicoords.machine_accounts(self.h.root), [{'n': '9', 'signed_in': True, 'plain_trusted': False}])
+        fakes.trust(self.h.root, self.temp)
+        self.assertEqual(apicoords.machine_accounts(self.h.root), [{'n': '9', 'signed_in': True, 'plain_trusted': True}])
+
     def test_no_agent_temp_trusts_nothing(self):
         self.env({'AGENT_TEMP': ''})
         self.assertEqual([a['plain_trusted'] for a in apicoords.machine_accounts(self.h.root)], [False] * 3)

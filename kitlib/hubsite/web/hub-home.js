@@ -27,8 +27,9 @@
   const showing = [];
   document.addEventListener("visibilitychange", () => { if (!document.hidden) for (const f of showing.splice(0)) f(); });
   const shown = () => new Promise(done => showing.push(done));
-  // What a lock change redraws: Home and the Schedule view draw from it; any other view only has its count moved.
-  function lockMoved(){ if (state.section === "home" || state.section === "schedule") render(); else schCounts(); }
+  // What a lock change redraws: Home and the Schedule view draw from it, and Settings gates its plain start on its
+  // `writes`; any other view only has its count moved.
+  function lockMoved(){ if (state.section === "home" || state.section === "schedule" || state.section === "settings") render(); else schCounts(); }
   // A wait that timed out with nothing changed redraws nothing: a redraw rebuilds the cards, and the focus would
   // have to be found again every 30 s.
   async function machineWatch(){

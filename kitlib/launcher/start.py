@@ -710,13 +710,21 @@ def plain_folder():
     return os.path.join(at, PLAIN_FOLDER)
 
 
+class Untrusted(LaunchError):
+    """check_trusted's refusal: a LaunchError that handoff --all skips per entry. short: its
+    first clause, '<label> does not trust <folder>', for that skip line."""
+    short = ''
+
+
 def check_trusted(settings, config_dir, folder, label):
     """A LaunchError unless the account (config folder `config_dir`, None for the default) trusts
     `folder` (accounts.folder_trusted): otherwise Claude waits on its trust prompt in a minimized
     window and never reaches Remote Control. A --what-if is refused the same way."""
     if not A.folder_trusted(config_dir, folder, settings.home):
-        raise LaunchError(TRUST_REFUSED % dict(label=label, folder=folder,
-                                               config=config_dir or settings.default_folder()))
+        e = Untrusted(TRUST_REFUSED % dict(label=label, folder=folder,
+                                             config=config_dir or settings.default_folder()))
+        e.short = '%s does not trust %s' % (label, folder)
+        raise e
 
 
 def plain(settings, host, account, plan=False):

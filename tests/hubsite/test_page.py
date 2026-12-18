@@ -4300,14 +4300,16 @@ class SettingsTest(unittest.TestCase):
             const listed = SETS, coords = COORDS;
             server.route = c => c.path === "/settings" ? { status: 200, body: listed }
               : c.path === "/coordinators" ? { status: 200, body: coords }
+              : c.path === "/lock/view" ? { status: 200, body: LOCK }
               : c.path === "/coordinators/plain" ? { status: 200, body: { ok: true, queued: true, account: "3" } } : undefined;
-            await start();
+            await start(); await visible(true);
             const opts = [...$("#set-plain-account").options].map(o => [o.value, text(o), o.disabled]);
             const value = $("#set-plain-account").value, last = text($("#set-plain-last"));
             await click($("#set-plain-start"));
             return { opts, value, last, posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]),
                      said: text($("#set-plain-status")) };
-        """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords))
+        """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
+            "LOCK", json.dumps(lock_view(1)))
         got = dom(src, snapshot(), hash="#settings")
         self.assertEqual(got["opts"], [["1", "account 1 (folder not trusted)", True],
                                        ["2", "account 2 (not signed in)", True], ["3", "account 3", False]])
@@ -4316,20 +4318,26 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/coordinators/plain", {"account": "3"}]])
         self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
-    def test_no_trusted_account_or_a_queued_start_disables_the_plain_start(self):
-        for accounts, queued in (([{"n": "1", "signed_in": True, "plain_trusted": False}], False),
-                                 ([{"n": "1", "signed_in": True, "plain_trusted": True}], True)):
+    def test_no_trusted_account_a_queued_start_or_no_lock_write_disables_the_plain_start(self):
+        trusted = [{"n": "1", "signed_in": True, "plain_trusted": True}]
+        weak = dict(lock_view(1), writes={"lock": False, "strong": False, "why": "only the owner logged in through Access"})
+        for accounts, queued, lock in (([{"n": "1", "signed_in": True, "plain_trusted": False}], False, lock_view(1)),
+                                       (trusted, True, lock_view(1)), (trusted, False, weak)):
             coords = dict(coordinators_answer(), accounts=accounts, plain_queued=queued)
             src = """
                 const listed = SETS, coords = COORDS;
                 server.route = c => c.path === "/settings" ? { status: 200, body: listed }
+                  : c.path === "/lock/view" ? { status: 200, body: LOCK }
                   : c.path === "/coordinators" ? { status: 200, body: coords } : undefined;
-                await start();
-                return { off: $("#set-plain-start").disabled, label: text($("#set-plain-start")) };
-            """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords))
+                await start(); await visible(true);
+                return { off: $("#set-plain-start").disabled, label: text($("#set-plain-start")),
+                         closed: $("#set-plain-closed") ? text($("#set-plain-closed")) : null };
+            """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
+                "LOCK", json.dumps(lock))
             got = dom(src, snapshot(), hash="#settings")
             self.assertTrue(got["off"], accounts)
             self.assertEqual(got["label"], "Queued" if queued else "Start")
+            self.assertEqual(got["closed"], "Read only: only the owner logged in through Access" if lock is weak else None)
 
     def test_a_mode_change_pins_its_version_and_a_conflict_is_said_inline(self):
         got = self.run_page("""
