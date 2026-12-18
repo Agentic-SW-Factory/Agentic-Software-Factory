@@ -27,6 +27,15 @@ set by serve.build: kitlib.hubjobs.coord_restart "Owner starts"), which runs it 
 a repo not listed, or one with
 a `problem`, `invalid` field repo; an account not listed `invalid` field account; no restart job on
 this hub `unavailable`.
+
+POST coordinators/plain (PLAIN_ROLE: the owner on this machine, and through the tunnel only the
+owner logged in through Access, as a lock write) takes {account}, one of launcher.accounts (never
+`auto`: a plain session needs an account that trusts its folder). It queues `launch.py plain
+--account N` on the same job (Api.plain_start: kitlib.hubjobs.coord_restart "Owner starts") and
+answers {queued: true, account}. Refused: an account not listed `invalid` field account; no job
+`unavailable`. GET coordinators gives its state as `plain_queued` and `plain_last` (the job's
+asked_view, passed through; lines cut as last_start's), and each `accounts` row its
+`plain_trusted`: the account is signed in and trusts the plain folder (machine_accounts).
 """
 import subprocess
 
@@ -36,12 +45,17 @@ from kitlib.launcher import settings as lsettings
 from kitlib.launcher import state as lstate
 from kitlib.proc import listing
 
-from .apibase import _fields, _invalid
+from kitlib.launcher.settings import LaunchError
+
+from .apibase import LOCK_WRITE, _fields, _invalid
 from .apifindings import _unpathed
 from .store import HubError
 
 PROC_TIMEOUT_S = 15             # the process listing, as the hub's restart job lists it
 AUTO = 'auto'
+# who may start a plain session: the owner here, and the strong owner through the tunnel (owner question
+# on the tunnel role; OWNER would open it to any owner the tunnel lets in)
+PLAIN_ROLE = LOCK_WRITE
 
 
 def machine_processes():
@@ -49,10 +63,28 @@ def machine_processes():
     return listing.list_processes(timeout=PROC_TIMEOUT_S)
 
 
-def machine_accounts():
-    """[{n, signed_in}] of launcher.accounts in number order (Api's default launcher_accounts)."""
-    s = lsettings.load()
-    return [{'n': str(n), 'signed_in': bool(A.account_signed_in(s, n))} for n in s.account_numbers()]
+def machine_accounts(home=None):
+    """[{n, signed_in, plain_trusted}] of launcher.accounts in number order (Api's default
+    launcher_accounts). plain_trusted: signed in, and its launch folder trusts start.plain_folder()
+    (False on every row when AGENT_TEMP is unset). One .claude.json read per account: the page asks
+    only when its Settings section is shown or after a save or start there."""
+    from kitlib.launcher import start as lstart     # here: loading it reads the kit's role roster
+    s = lsettings.load(home)
+    try:
+        folder = lstart.plain_folder()
+    except LaunchError:
+        folder = None
+    rows = []
+    for n in s.account_numbers():
+        signed = bool(A.account_signed_in(s, n))
+        rows.append({'n': str(n), 'signed_in': signed,
+                     'plain_trusted': signed and folder is not None and _trusts(s, n, folder)})
+    return rows
+
+
+def _trusts(s, n, folder):
+    launch = A.launch_dir(s, n)
+    return A.folder_trusted(None if s.is_default(launch) else launch, folder, s.home)
 
 
 def _repos(api):
@@ -93,6 +125,8 @@ def coordinators_list(api, req):
     out['queued'] = sorted(repo_of[k] for k in (got.get('queued') or ()) if k in repo_of)
     out['last_start'] = {repo_of[k]: _outcome(v, req) for k, v in (got.get('last') or {}).items()
                          if k in repo_of}
+    out['plain_queued'] = bool(got.get('plain_queued'))
+    out['plain_last'] = _outcome(got.get('plain_last'), req)
     return out
 
 
@@ -123,15 +157,32 @@ def coordinators_start(api, req):
     if key is None:
         raise _invalid('repo %r: %s' % (repo, problem), 'repo')
     if account != AUTO:
-        try:
-            known = [str(a.get('n')) for a in api.launcher_accounts()]
-        except Exception as e:  # noqa: BLE001 - nothing to check against: refused
-            raise _invalid('launcher.accounts cannot be read (%s)' % type(e).__name__, 'account')
-        if account not in known:
-            raise _invalid('account is "auto" or one of %s, not %r' % (', '.join(known) or 'none', account),
-                           'account')
+        _check_account(api, account, 'account is "auto" or one of %s, not %r')
     if api.coord_start is None:
         raise HubError('unavailable', "this hub has no coordinator restart job (no launcher state_dir), "
                        'so it starts no coordinator', 'repo')
     api.coord_start(key, account)
     return {'queued': repo, 'key': key, 'account': account}
+
+
+def _check_account(api, account, refusal):
+    """Refuse (`invalid`, field account) an account that is not one of launcher.accounts."""
+    try:
+        known = [str(a.get('n')) for a in api.launcher_accounts()]
+    except Exception as e:  # noqa: BLE001 - nothing to check against: refused
+        raise _invalid('launcher.accounts cannot be read (%s)' % type(e).__name__, 'account')
+    if account not in known:
+        raise _invalid(refusal % (', '.join(known) or 'none', account), 'account')
+
+
+def coordinators_plain(api, req):
+    account = _fields(req, ('account',), required=('account',)).get('account')
+    if isinstance(account, bool) or not isinstance(account, (str, int)):
+        raise _invalid('account is an account number', 'account')
+    account = str(account)
+    _check_account(api, account, 'account is one of %s, not %r')
+    if api.plain_start is None:
+        raise HubError('unavailable', "this hub has no coordinator restart job (no launcher state_dir), "
+                       'so it starts no plain session', 'account')
+    api.plain_start(account)
+    return {'queued': True, 'account': account}

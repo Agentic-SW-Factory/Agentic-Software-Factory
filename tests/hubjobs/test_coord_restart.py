@@ -2144,6 +2144,37 @@ class OwnerStart(JobBase):
         src.coord_start('kit', '2')
         self.assertTrue(ran.wait(5))
         self.assertEqual(src.coord_starts()['queued'], ['kit'])
+        src.plain_start('3')
+        view = src.coord_starts()
+        self.assertEqual((view['queued'], view['plain_queued']), (['kit'], True))
+
+    def test_a_plain_start_runs_launch_plain_and_writes_no_record(self):
+        self.code = 0
+        self.live = []                          # down: no sighting rewrites the record either
+        self.job.request(C.PLAIN, '3')
+        view = self.job.asked_view()
+        self.assertEqual((view['queued'], view['plain_queued']), ([], True))
+        note = self.run_job()
+        self.assertEqual(self.calls, [C.plain_argv(self.tmp, '3')])
+        self.assertEqual(C.plain_argv(self.tmp, '3')[-3:], ['plain', '--account', '3'])
+        self.assertIn("the owner's plain session on account 3: started", note)
+        self.assertEqual(self.records()['kit'], {'started_at': NOW - 9000, 'starts': [NOW - 9000],
+                                                 'held': self.HELD})
+        self.assertNotIn(C.PLAIN, self.records())
+        view = self.job.asked_view()
+        self.assertEqual(view['last'], {})
+        self.assertEqual((view['plain_queued'], view['plain_last']),
+                         (False, {'account': '3', 'at': NOW, 'code': 0, 'lines': ['said']}))
+
+    def test_a_failed_plain_start_is_said_and_is_the_runs_one_start(self):
+        self.code = 1
+        self.job.request(C.PLAIN, '3')
+        self.job.request('kit', '2')
+        note = self.run_job()
+        self.assertEqual(self.calls, [C.plain_argv(self.tmp, '3')])
+        self.assertIn("the owner's plain session on account 3: failed (exit 1): said", note)
+        self.assertEqual(self.job.asked_view()['queued'], ['kit'])
+        self.assertEqual(self.job._fails, 0)
 
     def test_an_extra_is_left_down_as_started_by_its_coordinator(self):
         sessions = {'trainer': dict(ENTRY, name='trainer-a1', stem='trainer', by='kit')}

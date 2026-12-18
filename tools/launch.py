@@ -6,6 +6,7 @@
                  [--predecessor NAME --state FILE] [--checkin FILE] [...]
   launch.py consultant --repo-path DIR [--repo SLUG] [--home-worktree] [--checkin FILE] [...]
   launch.py topic --worktree DIR --brief FILE --slug SLUG [--account N|auto] [--plan] [...]
+  launch.py plain --account N [--plan]
   launch.py homes (--repo NAME | --repo-path DIR) [--remove NAME] [--what-if]
   launch.py stop --name NAME [--successor NAME] [--pid N] [--dry-run]
   launch.py handoff (--session KEY | --all) [--account N|auto] [--recycle] [--stem NEW] [--state FILE] [--what-if]
@@ -156,6 +157,10 @@ def parser():
     t.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
     t.add_argument('--mcp', **MCP_ARG)
 
+    pl = sub.add_parser('plain', help='a plain session the owner starts from the hub, in <AGENT_TEMP>/plain-session')
+    pl.add_argument('--account', required=True, help='an account number (never auto)')
+    pl.add_argument('--plan', action='store_true', help='print, start and write nothing')
+
     m = sub.add_parser('homes', help="a main checkout's home worktrees, or remove one")
     g = m.add_mutually_exclusive_group(required=True)
     g.add_argument('--repo', help='a name in launcher.repos')
@@ -302,6 +307,8 @@ def run(a, settings, host):
     if a.cmd == 'topic':
         return start.topic(settings, host, a.worktree, a.slug, a.brief, a.account, a.model, a.effort,
                            a.autocompact, a.force, a.plan, permission_mode=a.permission_mode, mcp=a.mcp)
+    if a.cmd == 'plain':
+        return start.plain(settings, host, a.account, a.plan)
     if a.cmd == 'homes':
         return start.homes(settings, host, a.repo, a.repo_path, a.remove, a.what_if)
     if a.cmd == 'stop':

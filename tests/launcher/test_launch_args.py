@@ -81,6 +81,24 @@ class TopicArgs(unittest.TestCase):
         self.assertIn("-n 'topic-ab'", text)
 
 
+class PlainArgs(unittest.TestCase):
+    """launch.py plain: --account is required; run passes it and --plan through to start.plain."""
+
+    def test_account_is_required(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            launch.parser().parse_args(['plain'])
+        self.assertEqual(e.exception.code, 2)
+        a = launch.parser().parse_args(['plain', '--account', '2', '--plan'])
+        self.assertEqual((a.account, a.plan), ('2', True))
+
+    def test_run_calls_start_plain(self):
+        from unittest import mock
+        a = launch.parser().parse_args(['plain', '--account', '2'])
+        with mock.patch.object(launch.start, 'plain', return_value=['ok']) as plain:
+            self.assertEqual(launch.run(a, 'settings', 'host'), ['ok'])
+        plain.assert_called_once_with('settings', 'host', '2', False)
+
+
 class HostArgs(unittest.TestCase):
     """launch.py start --host: a registry host name; refused beside --session (the entry's own `host`
     chooses); root_cli builds the named host adapter's root_command with the stable kit."""

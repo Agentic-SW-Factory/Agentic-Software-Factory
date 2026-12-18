@@ -37,7 +37,7 @@ def epoch(t):
 @unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
 class Merge(unittest.TestCase):
     def setUp(self):
-        self.home = Home(self, accounts=('1',))
+        self.home = Home(self, accounts=('1',), trusted=None)
         self.dir = self.home.accounts['1'][0]
         self.path = os.path.join(self.dir, 'usage-status.json')
         self.t0 = now()

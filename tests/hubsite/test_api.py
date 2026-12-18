@@ -18,7 +18,8 @@ from unittest import mock
 
 from kitlib import hubvalidate
 from kitlib.backlog import store as smod
-from kitlib.hubsite import api, apipages, attachments, derived, push, recordwrite, schema, serve, serverepos, servesources, serveviews
+from kitlib.config import user as kuser
+from kitlib.hubsite import api, apicoords, apipages, attachments, derived, push, recordwrite, schema, serve, serverepos, servesources, serveviews
 from kitlib.ownerfiles import approvals
 from kitlib.hubvalidate import todosteps
 from kitlib.hubsite import backlog as hbacklog
@@ -31,6 +32,8 @@ from kitlib.maintlint import result as lint_result
 from tests.backlog.helpers import rec
 from tests.gitfixture import TempRepo
 from tests.home import pm_repo
+from tests.launcher import fakes
+from tests.launcher.fakes import Home
 from tests.platforms import windows_only
 from tests.hubsite import test_record_write as trw
 
@@ -3543,6 +3546,67 @@ class CoordinatorsTest(ApiCase):
         self.api.coord_start = None
         self.refused('unavailable', 'repo', 'POST', '/coordinators/start', OWNER, {'repo': 'Kit', 'account': '1'},
                      via='web')
+        self.api.plain_start = None
+        self.refused('unavailable', 'account', 'POST', '/coordinators/plain', OWNER, {'account': '1'}, via='web')
+
+    def test_a_plain_start_is_queued_by_the_local_and_the_strong_owner_only(self):
+        plains = []
+        self.api.plain_start = plains.append
+        self.assertEqual(self.ok('POST', '/coordinators/plain', OWNER, {'account': 1}, via='web'),
+                         {'queued': True, 'account': '1', 'revision': mock.ANY})
+        self.refused('forbidden', 'role', 'POST', '/coordinators/plain', OWNER, {'account': '1'}, via='tunnel')
+        self.refused('forbidden', 'role', 'POST', '/coordinators/plain', AGENT, {'account': '1'}, via='web')
+        self.ok('POST', '/coordinators/plain', OWNER, {'account': '1'}, via='tunnel', strong=True, agent_words=True)
+        self.assertEqual(plains, ['1', '1'])
+        for body in ({'account': 'auto'}, {'account': '3'}, {'account': True}, {}):
+            with self.subTest(body=body):
+                self.refused('invalid', 'account', 'POST', '/coordinators/plain', OWNER, body, via='web')
+        self.assertEqual(plains, ['1', '1'])
+
+    def test_the_list_gives_the_plain_start_state(self):
+        line = 'refused: %s' % os.path.join('Q:' + os.sep, 'cfg', '.claude.json')
+        self.api.coord_starts = lambda: {'queued': [], 'last': {}, 'plain_queued': True,
+                                         'plain_last': {'account': '1', 'at': NOW, 'code': 1, 'lines': [line]}}
+        got = self.ok('GET', '/coordinators', OWNER, via='web')
+        self.assertTrue(got['plain_queued'])
+        self.assertEqual(got['plain_last']['lines'], [line])
+        self.assertEqual(self.ok('GET', '/coordinators', AGENT)['plain_last']['lines'], ['refused: .../.claude.json'])
+        self.api.coord_starts = lambda: {'queued': [], 'last': {}}
+        got = self.ok('GET', '/coordinators', AGENT)
+        self.assertEqual((got['plain_queued'], got['plain_last']), (False, None))
+
+
+class MachineAccounts(unittest.TestCase):
+    """apicoords.machine_accounts: each account's sign-in and whether it trusts the plain folder, read
+    from a temp home (AGENT_TEMP patched, the user environment read off)."""
+
+    def setUp(self):
+        self.h = Home(self, accounts=('1', '2', '3'), signed_out=('3',), trusted=False)
+        self.temp = os.path.join(self.h.root, 'agent-temp')
+        self.folder = os.path.join(self.temp, 'plain-session')
+        fakes.trust(self.h.accounts['1'][0], self.temp)
+        fakes.trust(self.h.accounts['3'][0], self.temp)
+        self.env({'AGENT_TEMP': self.temp})
+
+    def env(self, environ):
+        for p in (mock.patch.dict(os.environ, environ), mock.patch.object(kuser, 'user_env', return_value=None),
+                  mock.patch.object(apicoords.lsettings, 'load', self.load)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def load(self, home=None):
+        self.assertEqual(home, self.h.root)
+        return self.h.settings
+
+    def test_trusted_needs_a_sign_in_and_a_trusting_account(self):
+        self.assertEqual(apicoords.machine_accounts(self.h.root),
+                         [{'n': '1', 'signed_in': True, 'plain_trusted': True},
+                          {'n': '2', 'signed_in': True, 'plain_trusted': False},
+                          {'n': '3', 'signed_in': False, 'plain_trusted': False}])
+
+    def test_no_agent_temp_trusts_nothing(self):
+        self.env({'AGENT_TEMP': ''})
+        self.assertEqual([a['plain_trusted'] for a in apicoords.machine_accounts(self.h.root)], [False] * 3)
 
 
 class FindingViews(object):

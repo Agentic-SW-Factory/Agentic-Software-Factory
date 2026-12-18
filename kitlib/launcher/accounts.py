@@ -176,6 +176,21 @@ def org_signed_in(folder):
         return False
 
 
+def folder_trusted(config_dir, folder, home=None):
+    """True when the account whose config folder is `config_dir` trusts `folder`, so a session
+    opened there shows no trust prompt (docs/launcher.md "Start"). The host's TRUST_FILE is read
+    from the home for the default folder (config_dir None or is_default), else from config_dir, by
+    the host's trusted_of; a host with neither shows no prompt (True). A file that cannot be read,
+    or one with no matching entry: False."""
+    host = _host_reads()
+    reads, name = getattr(host, 'trusted_of', None), getattr(host, 'TRUST_FILE', None)
+    if reads is None or not name:
+        return True
+    home = home or kuser.home_dir()
+    where = home if config_dir is None or is_default(config_dir, home) else config_dir
+    return bool(reads(_read(os.path.join(where, name)), folder))
+
+
 def account_signed_in(settings, n):
     return any(signed_in(d) for d in settings.account_dirs(n))
 

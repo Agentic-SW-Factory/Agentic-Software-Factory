@@ -660,6 +660,46 @@ class Start(Base):
         self.assertEqual(self.host.opened, [])
 
 
+class TrustCheck(Base):
+    """A start with no agent is refused, what-if too, when its account does not trust the folder
+    (start.check_trusted): Claude would sit on its trust prompt. A start with an agent is not read."""
+
+    def go(self, **kw):
+        args = dict(repo='alpha', account='1', whatif=True, no_agent=True)
+        args.update(kw)
+        return '\n'.join(start.start(self.h.settings, self.host, **args))
+
+    def untrust(self, folder):
+        fakes.trust(folder)
+
+    def test_an_untrusted_folder_is_refused_naming_the_one_time_step(self):
+        self.untrust(self.h.accounts['1'][0])
+        for whatif in (True, False):
+            with self.assertRaises(S.LaunchError) as c:
+                self.go(whatif=whatif)
+            self.assertIn('does not trust %s' % self.repo, str(c.exception))
+            self.assertIn('accept the prompt', str(c.exception))
+        self.assertEqual(self.host.opened, [])
+
+    def test_a_trusted_folder_starts_and_an_agent_start_is_not_checked(self):
+        self.assertIn("-n 'alpha-session-a1'", self.go())
+        self.untrust(self.h.accounts['1'][0])
+        self.assertIn('--agent pm-kit:coordinator', self.go(no_agent=False))
+
+    def test_the_default_account_reads_the_home_file(self):
+        default = os.path.join(self.h.root, '.claude')
+        os.makedirs(default)
+        fakes.sign_in(default)
+        s = S.Settings(dict(self.h.obj, accounts={'9': [default]}), self.h.root)
+        fakes.trust(default, self.repo)          # never read for ~/.claude
+        self.untrust(self.h.root)
+        with self.assertRaisesRegex(S.LaunchError, 'account 9 does not trust'):
+            start.start(s, self.host, repo='alpha', account='9', whatif=True, no_agent=True)
+        fakes.trust(self.h.root, self.repo)
+        self.assertIn("-n 'alpha-session-a9'", '\n'.join(
+            start.start(s, self.host, repo='alpha', account='9', whatif=True, no_agent=True)))
+
+
 class CodexRoot(Base):
     """start with cli_host 'codex' (launch.py start --host codex): the coordinator root of another host,
     built by its adapter's root_command (host.root_cli) with a fixed kit and binary."""
