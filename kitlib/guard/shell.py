@@ -1164,7 +1164,7 @@ def ps_filesystem_path(p):
     if not m or m.group(2).lower() != 'filesystem':
         return None
     module = m.group(1).lower() if m.group(1) is not None else None
-    if module not in PS_FILESYSTEM_MODULES or not _ABS_RE.match(m.group(3)):
+    if module not in PS_FILESYSTEM_MODULES or not is_absolute(m.group(3)):
         return None
     return m.group(3)
 
@@ -1180,7 +1180,7 @@ def ps_filesystem_relative(p):
         return None
     module = m.group(1).lower() if m.group(1) is not None else None
     rest = m.group(3)
-    if (module not in PS_FILESYSTEM_MODULES or not rest or _ABS_RE.match(rest)
+    if (module not in PS_FILESYSTEM_MODULES or not rest or is_absolute(rest)
             or re.match(r'^[A-Za-z]:', rest) or rest.startswith('~')
             or _ps_provider(rest) or PS_LONG_DRIVE_RE.match(rest)):
         return None
@@ -1235,6 +1235,13 @@ def home_text(text, home=None, dyn=False):
     return text
 
 
+def ps_path_text(text, shell):
+    """`text`, a path word of `shell`, with its separators as the path is read: on Linux
+    (paths.posix) PowerShell's provider takes `\\` as a separator, so a PS word's `\\` is `/`; a bash
+    or cmd word, and every word on Windows, as it is."""
+    return text.replace('\\', '/') if shell == PS and paths.posix() else text
+
+
 def resolve_path(p, cwd, shell=None, home=None, logical=False):
     """`p` (a word's text) as an absolute normalised path, or None when the text cannot tell (a
     drive-relative C:x, ~user, a rooted \\x with no cwd to take the drive from). With `shell` PS,
@@ -1245,7 +1252,8 @@ def resolve_path(p, cwd, shell=None, home=None, logical=False):
     that starts with `/` is absolute and any other is read in `cwd`: no drive or share, no Git
     Bash /c/x mapping (C:x is a name in `cwd`), and a `..` is read from where the links before it
     lead, as the kernel reads it (paths.physical); with `logical` (bash's cd -L, cdtrack.cd_target) it is
-    folded from the text instead, as bash folds a cd's place against $PWD. Windows ignores it."""
+    folded from the text instead, as bash folds a cd's place against $PWD. Windows ignores it.
+    A PS word's `\\` on Linux is a separator, read once the provider is (ps_path_text)."""
     if not p:
         return None
     if shell == PS:
@@ -1256,13 +1264,14 @@ def resolve_path(p, cwd, shell=None, home=None, logical=False):
             p = fs
         elif ps_unplaceable(p):
             return None
+        p = ps_path_text(p, shell)
     if p.startswith('~'):
         if p == '~' or p[1:2] in ('/', '\\'):
             p = home_folder(home) + p[1:]
         else:
             return None
     if paths.posix():
-        # Linux: `/` starts an absolute path; no drive, no MSYS mapping, `\` is a name's character.
+        # Linux: `/` starts an absolute path; no drive, no MSYS mapping, `\` is a name's character (not PS's).
         # `..` is read after any link before it (paths.physical), never folded lexically first
         if not p.startswith('/'):
             if not (cwd and cwd.startswith('/')):
