@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from kitlib import allowrules
 from kitlib.pluginsource import layout as plugin_layout, export as plugin_export
@@ -26,7 +27,9 @@ P = 'python %s/tools/land.py' % K
 Q = 'python "%s/tools/land.py"' % K
 KC = 'kit land'                     # the kit command's spelling: it names no export folder
 SPELLINGS = (P, Q, KC)
-LINES = {'allow': rules.allow_lines(K, R), 'deny': rules.deny_lines(K, R)}
+# The Windows lines (tools/allow_rules.py passes ('python',) there): the exact tests pin these bytes.
+LINES = {'allow': rules.allow_lines(K, R), 'deny': rules.deny_lines(K, R, pythons=('python',))}
+LINUX = ('python', 'python3')       # what tools/allow_rules.py passes on Linux
 ALLOW_ONLY = {'allow': LINES['allow'], 'deny': []}
 SHELLS = ('Bash', 'PowerShell')
 # What the allows alone give a matching command: Bash gets no allow line (rules.ALLOW_SHELLS).
@@ -87,6 +90,26 @@ class RuleTextTest(unittest.TestCase):
                                    ' ', ' ', ' ', ' ', '　') + extra]
         self.assertEqual(LINES['deny'], want)
         self.assertEqual(len(want), 220 + 2 * 58)
+
+    def test_deny_lines_python3_twins(self):
+        """Linux has only python3: per shell, the python script lines, then their python3 twins in
+        the same order, then the kit land lines once; every script deny, made concrete, denies both
+        its python and its python3 form."""
+        got = rules.deny_lines(K, R, pythons=LINUX)
+        old, per, new = LINES['deny'], len(LINES['deny']) // 2, 2 * 2 * 55 + 58
+        self.assertEqual(len(got), 2 * new)
+        for i, shell in enumerate(SHELLS):
+            script, kit = old[i * per:i * per + 110], old[i * per + 110:(i + 1) * per]
+            twins = [l.replace('%s(python ' % shell, '%s(python3 ' % shell, 1) for l in script]
+            self.assertEqual(got[i * new:(i + 1) * new], script + twins + kit)
+        lines = {'allow': LINES['allow'], 'deny': got}
+        found = [m for m in (re.match(r'^(\w+)\(python (.*)\)$', l, re.S) for l in old) if m]
+        self.assertEqual(len(found), 220)
+        for m in found:
+            concrete = m.group(2).replace('*', 'x')
+            for word in LINUX:
+                with self.subTest(line=m.group(0), word=word):
+                    self.assertEqual(decide('%s %s' % (word, concrete), m.group(1), lines), 'deny')
 
 
 class AllowedTest(unittest.TestCase):
@@ -444,15 +467,16 @@ class DeriveTest(unittest.TestCase):
         self.assertEqual(t.kit, (os.path.normpath(os.path.join(self.root, SHA))).replace('\\', '/'))
         self.assertEqual((t.repo, t.sha), ('Y:/repo', SHA))
         self.assertEqual(self.seen, ['Y:/repo/.claude/worktrees/w'])
-        got = allowrules.lines(t)
+        got = allowrules.lines(t, pythons=LINUX)
         self.assertEqual(got, {'allow': rules.allow_lines(t.kit, 'Y:/repo'),
-                               'deny': rules.deny_lines(t.kit, 'Y:/repo')})
+                               'deny': rules.deny_lines(t.kit, 'Y:/repo', pythons=LINUX)})
 
     def test_no_hard_coded_hash(self):
         other = os.path.join(os.path.dirname(self.root), 'export2')
         make_export(self.root, SHA)
         make_export(other, 'fedcba987654')
-        a, b = allowrules.lines(self.derive()), allowrules.lines(self.derive(other))
+        a, b = (allowrules.lines(self.derive(), pythons=LINUX),
+                allowrules.lines(self.derive(other), pythons=LINUX))
         for got, sha in ((a, SHA), (b, 'fedcba987654')):
             script = [l for l in got['allow'] + got['deny'] if '(kit land ' not in l]
             kit = [l for l in got['allow'] + got['deny'] if '(kit land ' in l]
@@ -539,10 +563,16 @@ class CliTest(unittest.TestCase):
         def fake(checkout):
             seen.append(checkout)
             return target()
-        code, out, err = self.run_cli(['-C', 'Y:/repo/wt'], fake)
-        self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out), {'permissions': allowrules.lines(target())})
-        self.assertEqual(seen, ['Y:/repo/wt'])
+        # The deny lines name each interpreter word of the platform (kitroot.python, read at call
+        # time): Windows prints today's bytes (LINES), Linux adds the python3 twins.
+        for name, want, count in (('windows', LINES, 336), ('linux', {
+                'allow': LINES['allow'], 'deny': rules.deny_lines(K, R, pythons=LINUX)}, 556)):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                code, out, err = self.run_cli(['-C', 'Y:/repo/wt'], fake)
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out), {'permissions': want})
+                self.assertEqual((len(want['allow']), len(want['deny'])), (3, count))
+        self.assertEqual(seen, ['Y:/repo/wt'] * 2)
         self.assertIn('target: Y:/repo/.claude/settings.local.json', err)
         self.assertIn('export: ' + SHA, err)
 
