@@ -70,7 +70,9 @@ def main(argv=None, derive=None):
     except allowrules.AllowRulesError as e:
         print('REFUSED: %s' % e, file=sys.stderr)
         return 2
-    print(json.dumps({'permissions': allowrules.lines(target)}, indent=2))
+    # The deny lines name `python`, and the platform's own word when it differs (python3 on Linux).
+    pythons = tuple(dict.fromkeys(('python', kitroot.python())))
+    print(json.dumps({'permissions': allowrules.lines(target, pythons)}, indent=2))
     for line in notes(target):
         print(line, file=sys.stderr)
     return 0

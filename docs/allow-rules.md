@@ -41,12 +41,18 @@ Each line comes in three spellings of the land command (`rules.commands`): `pyth
 land.py). The kit spelling names no export folder, so its lines outlive a plugin refresh, and the
 session-start check for old exports does not look at them. Below, `<script>` stands for each
 spelling. The allows are `PowerShell(...)` only; the denies come in both `Bash(...)` and
-`PowerShell(...)`. So the lines are:
+`PowerShell(...)`.
+
+The interpreter word differs between the allows and the denies:
+- The allows name `python` on every platform (`ALLOW_PYTHONS`).
+- The denies name each word the tool passes (`deny_lines(kit, repo, pythons)`): `python` on Windows. On Linux they name `python` and `python3` (`kitroot.python()`, read when the tool runs), because stock Linux has only `python3`. Per shell, the order is the `python` script lines, then their `python3` twins in the same order, then the `kit land` lines once.
+
+So the lines are:
 
 - **Allow:** `PowerShell(python <script> -C R * --expect-tip * --submit)`, one line per spelling,
   3 in all (`PowerShell(kit land -C R * --expect-tip * --submit)` for the kit). Nothing may follow
   `--submit`: a `*` at the end would carry `> file`.
-- **Deny:** 55 lines per shell and spelling, and three more for the kit's (`^`, `!` and `)`, below), 336 in all:
+- **Deny:** 55 lines per shell, spelling and interpreter word, and three more for the kit's (`^`, `!` and `)`, below). That is 336 in all on Windows (2 shells x (2 x 55 + 58)) and 556 on Linux (2 shells x (2 x 2 x 55 + 58)). Below, `python` stands for each deny word:
   - `python <script> * -C*`: a second `-C` after a space, or a glued one;
   - `python <script> -C R *-C*`: the text `-C` anywhere after the fixed `-C R` prefix;
   - `python <script> *--lo*`: `--log-dir` or any prefix of it, so an allowed submit cannot send the gate's logs anywhere (`land.py` takes abbreviations);
@@ -129,6 +135,14 @@ with a prefix of it, unless the tool sets `allow_abbrev=False`.
 - Other control characters and the zero-width characters are not denied. In the 5.1 probe they reached python as written, inside the argument: U+001A, U+001B, U+180E, U+200B and U+FEFF. None splits an argument, so none forms a `--` token, and every other deny matches text, so none hides a `-C` or `--lo`.
 - Whether Claude Code reads a rule holding CR, LF or NUL as that literal character is INFERENCE, like the tab.
 - `^` is not in `_UNSAFE`, so the tool does not refuse an R that holds one. The kit spelling's `^` deny then matches every `kit land` submit of that repository: those get the normal prompt, and the script spellings are still allowed.
+- A rule matches from the interpreter word onward only: `_pattern` adds no leading `.*`, and `decide` uses a full match. So on both platforms these spellings meet no deny:
+  - interpreter options before the script (`python3 -u S`, `python -X utf8 S`, `python -I S`);
+  - a prefix (`env python3 S`);
+  - another spelling of the script path: a relative `tools/land.py` after a `cd`, `K//tools/land.py`, `K/tools/./land.py`;
+  - other interpreter names: `py`, `pythonw`, `python3.14`, an interpreter path such as `/usr/bin/python3` or `.venv/bin/python`, and `python3` on Windows (`test_other_tool_no_match` pins `py`).
+- On Linux the `Instead:` line a landing prints (`submit.again_line`) names `python3` (`kitroot.python()`). No allow matches `python3`, so that submit gets the normal prompt.
+- The allows are printed on Linux too, for PowerShell. Whether pwsh on Linux globs arguments has not been measured.
+- Lines already pasted on a Linux machine are the old ones, without the `python3` denies. Run `tools/allow_rules.py` again there and paste the new lines. The session-start check flags only rules that name an old export folder, not rules with old interpreter words.
 
 ## Open note
 
