@@ -123,7 +123,8 @@ class ReportLines(unittest.TestCase):
             ('Checks: layering PASS (PASS conditional on 1, 2)', {'layering': 'PASS (PASS conditional on 1'}),
             ('Checks: Scope **PASS**, layering PASS.', {'scope': '**PASS', 'layering': 'PASS'}),
             ('Checks: reuse FAIL, reuse PASS', {'reuse': ('FAIL', 'PASS')}),        # an id given twice
-            ('The checks: scope PASS', None),                          # not at the line start
+            ('Checks: scope PASS, look FAIL', {'scope': 'PASS', 'look': 'FAIL'}),   # an item beyond CODE_CHECKS
+            ('The checks: scope PASS', None),                       # not at the line start
             ('', None),
         ]
         for text, want in cases:

@@ -4,6 +4,7 @@ they resolve, and the stand-in write for one the guard cannot place."""
 import re
 
 from . import commands as cm
+from . import paths
 from . import shell as sh
 from .rules_base import (PS_COMMON_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES, agent_session, fwd, literal_word,
                          ps_param_word, refuse, split_commas)
@@ -370,8 +371,9 @@ def net_writes(cmd):
 def net_placed(w):
     """True when the .NET argument Word `w` is a literal absolute path on a drive (NET_ABS_RE;
     net_writes reads \\\\?\\<drive>:\\x as <drive>:\\x). A share (\\\\host\\<drive>$\\x) is not: the guard cannot tell
-    which folder it is, so write_targets judges it as a path it cannot place."""
-    return not w.dyn and bool(NET_ABS_RE.match(w.text))
+    which folder it is, so write_targets judges it as a path it cannot place. On Linux (paths.posix):
+    a literal path that starts with `/` (sh.is_absolute)."""
+    return not w.dyn and bool(sh.is_absolute(w.text) if paths.posix() else NET_ABS_RE.match(w.text))
 
 
 def net_relative(w):

@@ -3,7 +3,8 @@ the scan for rules that name a plugin export other than the current one (docs/al
 
   derive(checkout, settings, toplevel)  Target: the current export and the repository's main
                                         checkout, or AllowRulesError
-  lines(target)                         {"allow": [...], "deny": [...]} (kitlib.allowrules.rules)
+  lines(target, pythons)                {"allow": [...], "deny": [...]}: deny lines for each
+                                        interpreter word of pythons (kitlib.allowrules.rules)
   named_exports(path, root)             {export folder: rules naming it} of a settings file
   export_state(root, folder, current)   CURRENT, GONE or NOT_CURRENT
 
@@ -76,10 +77,11 @@ def derive(checkout, settings=None, toplevel=None):
     return Target(kit, repo, folder, _slashes(root))
 
 
-def lines(target):
-    """The allow and deny lines for `target`, in a fixed order."""
+def lines(target, pythons):
+    """The allow and deny lines for `target`, in a fixed order; the deny lines name each interpreter
+    word of `pythons`."""
     return {'allow': rules.allow_lines(target.kit, target.repo),
-            'deny': rules.deny_lines(target.kit, target.repo)}
+            'deny': rules.deny_lines(target.kit, target.repo, pythons)}
 
 
 def _root_pattern(root):

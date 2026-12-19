@@ -144,6 +144,8 @@ class OwnerDelegations(unittest.TestCase):
             # the home folder's spellings, and a relative path after a cd home
             (bash, 'rm ~/.pm-kit/owner-delegations.json'), (bash, 'rm "$HOME/.pm-kit/owner-delegations.json"'),
             (ps, 'Remove-Item ~\\.pm-kit\\owner-delegations.json'),
+            # a copy into the folder, its source's name after PowerShell's `\` (Linux too)
+            (ps, 'Copy-Item sub\\owner-delegations.json ~\\.pm-kit'),
             (bash, 'cd ~ && rm .pm-kit/owner-delegations.json'),
             (bash, 'cd "$HOME" && echo {} > .pm-kit/owner-delegations.json'),
             # brace groups bash writes out: every group, nested ones too
