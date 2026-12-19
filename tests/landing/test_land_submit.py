@@ -511,7 +511,7 @@ class NamedReview(SubmitCase):
                                          ['aad31bc6c5e0a88a3'], kit=kit)
                 self.assertEqual(line, want % word)
         lines = {'allow': rules.allow_lines('Z:/pm-kit/plugin/0123456789ab', root),
-                 'deny': rules.deny_lines('Z:/pm-kit/plugin/0123456789ab', root)}
+                 'deny': rules.deny_lines('Z:/pm-kit/plugin/0123456789ab', root, pythons=('python',))}
         with mock.patch('kitlib.platform.NAME', 'windows'):
             line = submit.again_line('land.py', ['-C', root, BRANCH, '--expect-tip', tip],
                                      ['aad31bc6c5e0a88a3'], kit=kit)
