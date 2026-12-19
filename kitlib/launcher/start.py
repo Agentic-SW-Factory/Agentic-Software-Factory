@@ -5,6 +5,7 @@
   deep        a deep-worker: its role's model (deep_model), effort xhigh, a brief, a requester to report to
   consultant  one long-lived consultant per repo that answers engineering questions
   topic       a plain session marked topic, in a linked worktree, building one batch of records
+  plain       a plain session the owner starts from the hub, in <AGENT_TEMP>/plain-session
   homes       list a main checkout's home worktrees, or remove one
 
 Every function returns the lines it says; a refusal is a LaunchError (nothing started, nothing
@@ -68,6 +69,18 @@ CLI_HOST = 'claude'              # the host whose CLI every launch starts (windo
 CONSULTANT_FOLDER = '%s-consultant'
 COORDINATOR_FOLDER = '%s-coordinator'
 CONSULTANT_NOTES = 'notes.md'
+# a plain session the hub starts (plain): its one fixed folder under AGENT_TEMP, and its first message
+PLAIN_FOLDER = 'plain-session'
+PLAIN_PROMPT = ("You are %s, a plain session the owner started from the Action Hub, outside any repository. "
+                "Put the files you make in %s. Wait for the owner's first message.")
+# a no-agent start in a folder the account does not trust (check_trusted)
+TRUST_REFUSED = ("%(label)s does not trust %(folder)s: the session would wait on its trust prompt in a "
+                 "minimized window and never reach Remote Control. Trust it once by hand: under that account "
+                 "(config folder %(config)s), start a session in %(folder)s and accept the prompt. "
+                 "%(hint)sNothing was started.")
+# check_trusted's hint for the plain folder: the one folder the kit can write the trust of
+PLAIN_TRUST = ("Or, with no session open on account %(n)s, have the kit write it once: %(cmd)s "
+               "(a dry run; add --apply). ")
 NOTES_DEFAULT = None             # --notes-path left out: consultant_notes_path
 OLD_NOTES = os.path.join('docs', 'ops', 'consultant-notes.local.md')   # the default before; copied, never deleted
 DIGEST = os.path.join('docs', 'conventions-digest.md')
@@ -121,10 +134,19 @@ def consultant_repo(folder):
     return rulebook.normal(folder)
 
 
+def _tool_line(tool, args):
+    return '%s "%s" %s' % (kitroot.python(), os.path.join(kitroot.root(), 'tools', tool), ' '.join(args))
+
+
 def cli(*args):
     """A launch.py command line for the owner or a coordinator to run."""
-    kit = kitroot.root()
-    return '%s "%s" %s' % (kitroot.python(), os.path.join(kit, 'tools', 'launch.py'), ' '.join(args))
+    return _tool_line('launch.py', args)
+
+
+def plain_trust_cmd(account):
+    """The owner's one-off write of the plain folder's trust on `account`, as a dry run:
+    machine_setup.py --plain-trust N (docs/machine-setup.md "Plain-session trust")."""
+    return _tool_line('machine_setup.py', ('--plain-trust', str(account)))
 
 
 def stop_cmd(name, successor=None, pid=None):
@@ -194,7 +216,9 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
     the rendered file, or with `mcp` (MCP server names) or a pack the main checkout's .kit.json
     turns off (packs_off) a file of this session's own, written only when the window opens and
     removed when opening it fails. cli_host None or CLI_HOST: that path; another host's name: that
-    host's coordinator root (_start_root), every Claude-only flag refused first (ROOT_REFUSED)."""
+    host's coordinator root (_start_root), every Claude-only flag refused first (ROOT_REFUSED).
+    A no-agent start is refused, what-if too, when its account does not trust the folder
+    (check_trusted); a start with an agent is not checked."""
     if cli_host and cli_host != CLI_HOST:
         given = dict(account=account, org=org, mcp=mcp, autocompact=autocompact is not None,
                      remote_control=not remote_control, permission_mode=permission_mode is not None,
@@ -217,6 +241,8 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
         check_home_role(role)
     folder = _repo_folder(settings, repo, repo_path)
     config_dir, label, tag = account_folder(settings, account, org)
+    if no_agent:
+        check_trusted(settings, config_dir, folder, label)
     prompt = first_prompt(prompt, brief, default_prompt, predecessor, role == window.COORDINATOR)
     repo_label = repo or os.path.basename(os.path.normpath(folder))
     derived = not name
@@ -681,6 +707,79 @@ def topic(settings, host, worktree, slug, brief, account='auto', model=None, eff
                  effort=effort, autocompact=autocompact, prompt=prompt, whatif=plan, mark=window.TOPIC,
                  permission_mode=permission_mode, mcp=mcp)
     out.append('When its report is in and the branch has landed, stop it: %s' % stop_cmd(name))
+    return out
+
+
+def plain_folder():
+    """The folder every plain session the hub starts opens in: <AGENT_TEMP>/plain-session
+    (PLAIN_FOLDER), one fixed folder the owner trusts once per account. AGENT_TEMP is read from this
+    process, else the user environment (kuser.agent_temp_value); with neither, a LaunchError: never
+    TEMP or the home folder, which the agent-temp sweep does not clean."""
+    at = kuser.agent_temp_value()
+    if not at:
+        raise LaunchError('AGENT_TEMP is not set, and a plain session starts in <AGENT_TEMP>/%s. '
+                          'Nothing was started.' % PLAIN_FOLDER)
+    return os.path.join(at, PLAIN_FOLDER)
+
+
+class Untrusted(LaunchError):
+    """check_trusted's refusal: a LaunchError that handoff --all skips per entry. short: its
+    first clause, '<label> does not trust <folder>', for that skip line."""
+    short = ''
+
+
+def check_trusted(settings, config_dir, folder, label, hint=''):
+    """A LaunchError unless the account (config folder `config_dir`, None for the default) trusts
+    `folder` (accounts.folder_trusted): otherwise Claude waits on its trust prompt in a minimized
+    window and never reaches Remote Control. A --what-if is refused the same way. `hint`: a
+    sentence the refusal adds before its last."""
+    if not A.folder_trusted(config_dir, folder, settings.home):
+        e = Untrusted(TRUST_REFUSED % dict(label=label, folder=folder, hint=hint,
+                                             config=config_dir or settings.default_folder()))
+        e.short = '%s does not trust %s' % (label, folder)
+        raise e
+
+
+def plain(settings, host, account, plan=False):
+    """A plain session the owner starts from the hub (docs/launcher.md "Plain"), named
+    plain-<yymmdd>-<hhmmss>-a<N>, on account `account` (a number: never auto, which could pick an
+    account that does not trust the folder), in plain_folder(), with Remote Control on and a fresh
+    scratch subfolder <plain folder>/<name> named in its first message. Trust is checked before
+    anything is made, so a refusal writes nothing; a start that fails after the subfolder is made
+    removes it (never the plain folder, which other sessions use). plan: says what it would do and
+    writes nothing; with the plain folder not there yet it does not call start (no window script)."""
+    account = str(account or '')
+    if not account.isdigit():
+        raise LaunchError("--account '%s' must be an account number: a plain session never picks one." % account)
+    folder = plain_folder()
+    out = []
+    launch = A.launch_dir(settings, account)
+    A.check_headroom(settings, account, host.now(), False, out)
+    label = 'account %s' % account
+    check_trusted(settings, launch, folder, label,
+                  hint=PLAIN_TRUST % dict(n=account, cmd=plain_trust_cmd(account)))
+    name = 'plain-%s-a%s' % (host.now().strftime('%y%m%d-%H%M%S'), account)
+    _refuse_live(host, name, 'wait a second and start again.')
+    sub = os.path.join(folder, name)
+    if plan and not os.path.isdir(folder):
+        return out + ['Would make %s and %s, then start %s on %s there (%s trusts %s).'
+                      % (folder, sub, name, label, label, folder)]
+    made = False
+    if not plan:
+        os.makedirs(sub)
+        made = True
+    try:
+        out += start(settings, host, repo_path=folder, account=account, name=name, no_agent=True,
+                     prompt=PLAIN_PROMPT % (name, sub), whatif=plan)
+    except Exception:
+        if made:
+            try:
+                os.rmdir(sub)
+            except OSError:
+                pass
+            out.append('Launch failed; removed %s' % sub)
+        raise _with_lines(out)
+    out.append('When you are done with it, stop it: %s' % stop_cmd(name))
     return out
 
 

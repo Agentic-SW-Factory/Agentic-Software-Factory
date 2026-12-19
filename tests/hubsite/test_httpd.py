@@ -575,6 +575,7 @@ class ApiCase(httpfix.ListenerCase):
                         roles.SKILL_EDIT.encode('utf-8'))),
                     reviewers=roles.roster(tempfile.mkdtemp(dir=self.root)))
         a.coord_start = roles.queued     # serve.build sets it from the restart job
+        a.plain_start = lambda account: None
         lis = self.listener(a)
         for route in api.ROUTES:
             for role, token in ((OWNER, self.owner), (AGENT, self.agent)):

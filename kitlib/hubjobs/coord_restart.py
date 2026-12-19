@@ -118,6 +118,10 @@ already running or an account not signed in. Only a child that exits 0 writes th
 before it wakes it no more) and `held` dropped; `starts` is left alone (the owner's start counts
 toward no cap or backoff) and the key's down count is cleared. A child that fails is in its outcome
 and the run's note, never a job failure, and is not retried.
+The owner's plain session (POST coordinators/plain) queues as the key PLAIN through
+`sources.plain_start(account)`: its child is `launch.py plain --account N` (plain_argv), it is the
+run's one start like any owner start (so a waiting coordinator decision waits one more run), it
+writes no record and clears no down count, and asked_view gives it as plain_queued and plain_last.
 
 Ready records. A run that starts no down coordinator then reads the hub's newest hand-off record of
 each running coordinator (HubReads.handoffs) and acts on one record of kind `restart` (`launch.py
@@ -223,6 +227,8 @@ OWNER_KINDS = ('question', 'approval')    # the pending items that are an answer
 HubReads = collections.namedtuple('HubReads', 'pending settings handoffs finder deliver',
                                   defaults=(None, None, None))
 OUTCOME_LINES = 5              # an owner start's last output lines kept for the page
+# the queue key of the owner's plain start (Owner starts): a `_` key, which sessions.json's readers skip
+PLAIN = '_plain'
 
 
 class BacklogUnread(Exception):
@@ -668,6 +674,11 @@ def spawn_detached(argv, cwd):
                        creationflags=job.no_window_flags(0, console=False), start_new_session=not _win())
 
 
+def plain_argv(kit, account):
+    """The child of an owner's plain start (PLAIN): `launch.py plain --account N`."""
+    return [sys.executable, os.path.join(kit, 'tools', 'launch.py'), 'plain', '--account', str(account)]
+
+
 def start_argv(kit, key, account, prompt=None):
     argv = [sys.executable, os.path.join(kit, 'tools', 'launch.py'), 'start', '--session', key,
             '--account', str(account)]
@@ -822,6 +833,7 @@ def make(sources):
 
     sources.coord_start = coord_start
     sources.coord_starts = job.asked_view
+    sources.plain_start = lambda account: coord_start(PLAIN, account)
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
 
 
@@ -880,9 +892,14 @@ class RestartJob(object):
             self._asked[key] = (str(account), self.clock())
 
     def asked_view(self):
-        """{queued: [key, ...], last: {key: {account, at, code, lines}}}: a copy, for the page."""
+        """{queued: [key, ...], last: {key: {account, at, code, lines}}, plain_queued: bool,
+        plain_last: {account, at, code, lines} or None}: a copy, for the page. The plain start
+        (PLAIN) is in the plain_ fields only."""
         with self._ask_lock:
-            return {'queued': sorted(self._asked), 'last': {k: dict(v) for k, v in self._outcome.items()}}
+            last = self._outcome.get(PLAIN)
+            return {'queued': sorted(k for k in self._asked if k != PLAIN),
+                    'last': {k: dict(v) for k, v in self._outcome.items() if k != PLAIN},
+                    'plain_queued': PLAIN in self._asked, 'plain_last': dict(last) if last else None}
 
     def _take_asked(self):
         """(key, account) of the oldest queued owner start, removed from the queue, or None."""
@@ -899,8 +916,9 @@ class RestartJob(object):
         if got is None:
             return None
         key, account = got
+        argv = plain_argv(self.kit, account) if key == PLAIN else start_argv(self.kit, key, account)
         try:
-            code, lines = self.child(start_argv(self.kit, key, account), self.kit)
+            code, lines = self.child(argv, self.kit)
         except subprocess.TimeoutExpired:
             code, lines = None, ['did not end in %d s' % START_TIMEOUT_S]
         except OSError as e:
@@ -908,7 +926,10 @@ class RestartJob(object):
         lines = list(lines or [])[-OUTCOME_LINES:]
         with self._ask_lock:
             self._outcome[key] = {'account': account, 'at': now, 'code': code, 'lines': lines}
-        if code == 0:
+        if key == PLAIN:            # no sessions.json entry: no record, no down count
+            notes.append('the owner\'s plain session on account %s: %s' % (
+                account, 'started' if code == 0 else 'failed (exit %s): %s' % (code, (lines or ['no output'])[-1])))
+        elif code == 0:
             rec = records.setdefault(key, {})
             rec['started_at'] = now     # the new session: a sighting replaces it with its Created
             rec.pop('held', None)

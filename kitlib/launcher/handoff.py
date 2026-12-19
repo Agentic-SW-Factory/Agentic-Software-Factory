@@ -18,7 +18,8 @@ hub does it on a move of its usage crossover (kitlib.hubjobs.usage_crossover, wh
   --session KEY --state FILE ...     the note the successor is told to read, in place of the entry's
                                      'state' (the path the session replied with)
 Refused: an account that is not signed in, and (without --recycle) the account the session is
-already on (--all skips that entry instead), an entry without a stem (--all skips it), --stem
+already on (--all skips that entry instead), an entry without a stem (--all skips it), a plain
+entry whose folder the target account does not trust (start.Untrusted; --all skips it), --stem
 with --all, --state with --all, a stem that is not a name, and coordinators.json still under its old name (read
 before anything starts). Files are rewritten only after the start succeeds.
 
@@ -205,6 +206,13 @@ def handoff(settings, host, session=None, account=None, all_=False, recycle=Fals
         try:
             out += S.start(settings, host, whatif=whatif, home_worktree=home_worktree,
                             permission_mode=permission_mode, **args)
+        except S.Untrusted as e:    # a plain entry in a folder the account does not trust: nothing started
+            if all_:
+                out.append('SKIP %s : %s, not handed off (trust it by hand, then hand it off alone)'
+                           % (key, e.short))
+                continue
+            e.lines = out + e.lines
+            raise
         except LaunchError as e:
             e.lines = out + e.lines
             raise

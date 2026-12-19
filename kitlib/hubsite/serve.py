@@ -630,6 +630,7 @@ def build(settings, sources, log=None):
             sources.run_job = timed.run_now
             api.coord_start = getattr(sources, 'coord_start', None)
             api.coord_starts = getattr(sources, 'coord_starts', None)
+            api.plain_start = getattr(sources, 'plain_start', None)
         hub = Hub(settings, store, api, views, creds, listeners, sync, views_b, notes, log,
                   tunnel=said, stopping=stopping, push=pusher, jobs=timed,
                   tokens=sources.tokens, code=stamp_folders(sources.jobs))

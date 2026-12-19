@@ -216,7 +216,7 @@ from .apisched import (  # noqa: F401 - re-exported: callers and tests read thes
 from .apisettings import (  # noqa: F401 - re-exported: callers and tests read these off api
     SETTINGS, crossover_mode, settings_list, settings_set)
 from .apicoords import (  # noqa: F401 - re-exported: callers and tests read these off api
-    machine_processes, machine_accounts, coordinators_list, coordinators_start)
+    machine_processes, machine_accounts, coordinators_list, coordinators_start, coordinators_plain)
 from .apitodos import (  # noqa: F401 - re-exported: callers and tests read these off api
     todos_list, todo_steps, todos_add, _ASKS_REPORT,
     TODO_ASKS_REPORT, _asks_report, TODO_NOTE_MAX, _NOTE_CONTROL, _todo_note, todos_done, todos_ack,
@@ -378,7 +378,7 @@ class Api(object):
     use (default: launcher_agents; "Settings" in apisettings, coordinators, starter).
     `pm_folder()` gives the PM repository's folder name, under which the kit's records are bound,
     '' when unknown (default: machine_pm_folder; named_keys).
-    `processes()` gives this machine's process rows and `launcher_accounts()` [{n, signed_in}] of
+    `processes()` gives this machine's process rows and `launcher_accounts()` [{n, signed_in, plain_trusted}] of
     launcher.accounts, each read on each GET coordinators (defaults: machine_processes,
     machine_accounts; "Coordinators" in apicoords).
     `reviewers` is the demo reviewer roster (a kitlib.hubsite.reviewers.Roster, not a function)
@@ -430,6 +430,9 @@ class Api(object):
         # coordinators/start is unavailable ("Coordinators" in apicoords)
         self.coord_start = None
         self.coord_starts = None
+        # plain_start(account) queues the owner's plain session on the same job; set by serve.build.
+        # None: POST coordinators/plain is unavailable
+        self.plain_start = None
         # run(qid, fn): fn, the filing of the owner's answer to qid, off the request
         # thread; set by serve.build. None files it in the answer's own call
         # (questions_answer)
@@ -1329,6 +1332,7 @@ ROUTES = (
     _r('POST', '/settings', OWNER, settings_set),
     _r('GET', '/coordinators', ANY, coordinators_list),
     _r('POST', '/coordinators/start', OWNER, coordinators_start),
+    _r('POST', '/coordinators/plain', OWNER, coordinators_plain),
     _r('GET', '/demo/reviewers', OWNER, demo_reviewers_list),
     _r('POST', '/demo/reviewers', OWNER, demo_reviewers_add),
     _r('POST', '/demo/reviewers/{id}/projects', OWNER, demo_reviewers_projects),

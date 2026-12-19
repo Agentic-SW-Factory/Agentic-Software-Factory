@@ -44,6 +44,13 @@ It writes nothing into any repository: a repository works with the kit with noth
                                                        containment, S1) and /etc/pm-kit/kit-user,
                                                        the box's one kit user, instead
                                                        (docs/machine-setup.md "Linux")
+  machine_setup.py --plain-trust N [--home DIR] [--kit DIR] [--apply]
+                                                       write launcher account N's trust of the
+                                                       plain-session folder (<agent temp>/
+                                                       plain-session) into its .claude.json, one
+                                                       key, instead; close every session on that
+                                                       account first (docs/machine-setup.md
+                                                       "Plain-session trust")
   machine-wide options: --config-dir DIR (repeatable; default: the plugin's account folders, ~/.claude,
                              every ~/.claude-* folder but the machine config's own and each folder
                              of the launcher's accounts and orgs; with --old-kit, the first two)
@@ -89,6 +96,7 @@ from kitlib.machinesetup import delegation as mdelegation           # noqa: E402
 from kitlib.machinesetup import owner as mowner                     # noqa: E402
 from kitlib.machinesetup import pointer as mpointer                 # noqa: E402
 from kitlib.machinesetup import repo as mrepo                       # noqa: E402
+from kitlib.machinesetup import trust as mtrust                     # noqa: E402
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ONLY = ('agent_email', 'main_branch', 'repo_name', 'stack', 'pm_data', 'private_remote')
@@ -112,6 +120,9 @@ def parser():
     mode.add_argument('--delegation', action='store_true',
                       help='Linux: the root step (cgroup delegation and the kit-user marker) instead; '
                            '--apply runs with sudo')
+    mode.add_argument('--plain-trust', metavar='N',
+                      help="write launcher account N's trust of the plain-session folder instead "
+                           '(close every session on that account first)')
     p.add_argument('--owner-email', default=None, help="the owner's email (the machine config; with "
                    '--repo, .kit.json "owner".email)')
     p.add_argument('--kit', default=None)
@@ -179,6 +190,15 @@ def main(argv=None):
             return usage('--%s does not go with --delegation (it takes --kit and --apply)'
                          % given[0].replace('_', '-'))
         code, _ = machinesetup.run_delegation(mdelegation.DelegationContext(a.kit), apply=a.apply, out=out)
+        return code
+    if a.plain_trust is not None:
+        given = [n for n in REPO_ONLY + MACHINE_ONLY + ('owner_email',)
+                 if n != 'home' and getattr(a, n) not in (None, False)]
+        if given:
+            return usage('--%s does not go with --plain-trust (it takes --kit, --home and --apply)'
+                         % given[0].replace('_', '-'))
+        home = a.home if a.home is not None else kuser.home_dir()
+        code, _ = machinesetup.run_trust(mtrust.TrustContext(a.plain_trust, a.kit, home), apply=a.apply, out=out)
         return code
     if a.repo is not None:
         given = [n for n in MACHINE_ONLY if getattr(a, n) not in (None, False)]

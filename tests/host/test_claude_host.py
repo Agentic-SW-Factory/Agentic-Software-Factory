@@ -1,5 +1,6 @@
 """hosts.claude.adapter.claude_host's credentials reads: login_of and LOGIN (kitlib.launcher.accounts
-reaches them through kitlib.host.registry.host_module); its transcript lookup by session name."""
+reaches them through kitlib.host.registry.host_module); trusted_of, the folder-trust read of
+.claude.json; its transcript lookup by session name."""
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import unittest
 from unittest import mock
 
 from hosts.claude.adapter import claude_host as H
+from tests.platforms import windows_only
 
 LATER_MS = 2000086400000
 
@@ -34,6 +36,93 @@ class LoginOf(unittest.TestCase):
 
     def test_the_sign_in_command(self):
         self.assertEqual(H.LOGIN, 'claude auth login')
+
+
+class TrustedOf(unittest.TestCase):
+    """A folder is trusted when it, or a folder above it, has hasTrustDialogAccepted true."""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix='kit-trust-'))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.repo = os.path.join(self.root, 'repo')
+        self.sub = os.path.join(self.repo, '.claude', 'worktrees', 'topic')
+        os.makedirs(self.sub)
+
+    def data(self, key, **entry):
+        entry.setdefault('hasTrustDialogAccepted', True)
+        return {'projects': {key.replace(os.sep, '/'): entry}}
+
+    def test_the_folder_itself_and_a_folder_under_it(self):
+        data = self.data(self.repo)
+        self.assertTrue(H.trusted_of(data, self.repo))
+        self.assertTrue(H.trusted_of(data, self.sub))
+
+    def test_a_sibling_or_a_parent_of_the_trusted_folder_is_not(self):
+        data = self.data(self.repo)
+        self.assertFalse(H.trusted_of(data, os.path.join(self.root, 'other')))
+        self.assertFalse(H.trusted_of(data, self.root))
+        self.assertFalse(H.trusted_of(data, self.repo + 'x'))
+
+    def test_only_true_accepts(self):
+        for value in (False, None, 'true', 1):
+            self.assertFalse(H.trusted_of(self.data(self.repo, hasTrustDialogAccepted=value), self.repo), value)
+        self.assertFalse(H.trusted_of({'projects': {self.repo: 'x'}}, self.repo))
+
+    def test_no_projects_is_untrusted(self):
+        for data in (None, [], {}, {'projects': []}, {'projects': {'': {'hasTrustDialogAccepted': True}}}):
+            self.assertFalse(H.trusted_of(data, self.repo), data)
+
+    @windows_only('Windows paths are case-insensitive, and either slash names the same folder')
+    def test_case_and_slash_forms_match(self):
+        data = {'projects': {self.repo.upper().replace(os.sep, '/'): {'hasTrustDialogAccepted': True}}}
+        self.assertTrue(H.trusted_of(data, self.repo.lower()))
+        self.assertTrue(H.trusted_of(data, self.sub))
+
+
+class WithTrust(unittest.TestCase):
+    """with_trust: the parsed .claude.json with the folder's own key trusted, every other key kept,
+    or None when that key already holds true."""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix='kit-trust-'))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.folder = os.path.join(self.root, 'plain-session')
+        self.key = self.folder.replace(os.sep, '/')
+
+    def test_a_new_entry_under_the_slash_form_and_nothing_else_changed(self):
+        data = {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True}}}
+        new = H.with_trust(data, self.folder)
+        self.assertEqual(new, {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True},
+                                                               self.key: {'hasTrustDialogAccepted': True}}})
+        self.assertEqual(data, {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True}}})
+        self.assertTrue(H.trusted_of(new, self.folder))
+
+    def test_an_entry_there_is_set_in_place_keeping_its_fields(self):
+        data = {'projects': {self.key: {'allowedTools': ['x'], 'hasTrustDialogAccepted': False}}}
+        self.assertEqual(H.with_trust(data, self.folder),
+                         {'projects': {self.key: {'allowedTools': ['x'], 'hasTrustDialogAccepted': True}}})
+
+    def test_already_trusted_is_none(self):
+        self.assertIsNone(H.with_trust({'projects': {self.key: {'hasTrustDialogAccepted': True}}}, self.folder))
+
+    def test_a_parent_trust_still_gets_the_folders_own_key(self):
+        data = {'projects': {self.root.replace(os.sep, '/'): {'hasTrustDialogAccepted': True}}}
+        self.assertIn(self.key, H.with_trust(data, self.folder)['projects'])
+
+    def test_no_projects_is_made_with_the_one_entry(self):
+        self.assertEqual(H.with_trust({'userID': 'u'}, self.folder),
+                         {'userID': 'u', 'projects': {self.key: {'hasTrustDialogAccepted': True}}})
+
+    def test_projects_or_its_entry_not_an_object_is_refused(self):
+        for data in ({'projects': []}, {'projects': {self.key: 'x'}}, []):
+            with self.assertRaises(ValueError, msg=data):
+                H.with_trust(data, self.folder)
+
+    @windows_only('Windows paths are case-insensitive, and either slash names the same folder')
+    def test_a_key_in_another_case_or_slash_form_is_kept_as_spelled(self):
+        spelled = self.folder.upper()
+        data = {'projects': {spelled: {'hasTrustDialogAccepted': False}}}
+        self.assertEqual(H.with_trust(data, self.folder), {'projects': {spelled: {'hasTrustDialogAccepted': True}}})
 
 
 def title(name):

@@ -422,14 +422,15 @@ class Exclusions(Home):
                     'python <kit>/tools/launch.py consultant --replace',
                     'python <kit>/tools/launch.py stop --name a --pid 1',
                     'python <kit>/tools/launch.py install-autostart',
-                    'python <kit>/tools/launch.py homes --repo app'):
+                    'python <kit>/tools/launch.py homes --repo app',
+                    'python <kit>/tools/launch.py plain --account 1'):
             with self.subTest(cmd=cmd):
                 self.hit('E5', cmd)
 
     def test_an_argument_value_hits_the_exclusions(self):
         arg = delegations.Arg('x', re.compile('[A-Za-z0-9./_-]{1,60}'))
         for value, eid in (('.claude/settings.json', 'E2'), ('runas', 'E1'), ('machine_lock.py', 'E3'),
-                           ('iex', 'E4'), ('homes', 'E5')):
+                           ('iex', 'E4'), ('homes', 'E5'), ('plain', 'E5')):
             with self.subTest(value=value):
                 self.assertIn('%s, never delegable' % eid, ' '.join(delegations.check_arg(arg, value)))
 

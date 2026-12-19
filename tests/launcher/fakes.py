@@ -46,6 +46,14 @@ def sign_in(folder, signed=True, ends_ms=None):
         f.write(credentials(signed, ends_ms))
 
 
+def trust(folder, *trusted):
+    """Write `folder`'s .claude.json in Claude Code's shape, its `projects` trusting each of
+    `trusted` (hasTrustDialogAccepted true), keyed with '/' as Claude writes them."""
+    projects = {t.replace(os.sep, '/'): {'hasTrustDialogAccepted': True, 'allowedTools': []} for t in trusted}
+    with open(os.path.join(folder, '.claude.json'), 'w') as f:
+        f.write(json.dumps({'numStartups': 1, 'projects': projects}))
+
+
 def role_of(text):
     m = ROLE.search(text)
     return m.group(1) if m else None
@@ -123,9 +131,12 @@ class FakeHost(Host):
 
 class Home(object):
     """A temp home: account folders a1..aN (signed in unless listed in signed_out), a repo
-    folder per name, a state folder."""
+    folder per name, a state folder. trusted: each account folder and the home itself (Claude
+    Code's own ~/.claude keeps its .claude.json there) trust the whole temp home, so a no-agent
+    start passes the trust check (kitlib.launcher.start.check_trusted); False trusts nothing;
+    None writes no such file."""
 
-    def __init__(self, test, accounts=('1', '2'), signed_out=(), repos=('alpha',), extra=None):
+    def __init__(self, test, accounts=('1', '2'), signed_out=(), repos=('alpha',), extra=None, trusted=True):
         self.root = tempfile.mkdtemp(prefix='kit-launch-')
         test.addCleanup(shutil.rmtree, self.root, True)
         self.state = os.path.join(self.root, 'state')
@@ -141,6 +152,10 @@ class Home(object):
             if n not in signed_out:
                 sign_in(d)
             self.accounts[n] = [d]
+            if trusted is not None:
+                trust(d, *([self.root] if trusted else []))
+        if trusted is not None:
+            trust(self.root, *([self.root] if trusted else []))
         obj = {'state_dir': self.state, 'repos': self.repos, 'accounts': self.accounts}
         obj.update(extra or {})
         self.obj = obj

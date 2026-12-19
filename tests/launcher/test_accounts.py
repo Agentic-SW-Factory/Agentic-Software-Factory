@@ -15,7 +15,7 @@ from kitlib.launcher import accounts as A
 from kitlib.launcher import settings as lsettings
 from kitlib.launcher import usage
 from tests.home import fence_decoy
-from tests.launcher.fakes import NOW, Home, credentials, sign_in
+from tests.launcher.fakes import NOW, Home, credentials, sign_in, trust
 
 DAY = datetime.timedelta(days=1)
 
@@ -115,6 +115,56 @@ class SignedIn(unittest.TestCase):
         with open(os.path.join(org, '.claude.json'), 'w') as f:
             f.write('{"oauthAccount": {"x": 1}}')
         self.assertEqual(A.org_launch_dir(s, '1'), org)
+
+
+class FolderTrusted(unittest.TestCase):
+    """The account's .claude.json says whether a folder is trusted: an account folder's own, or the
+    home's for Claude Code's own ~/.claude (config_dir None or the default folder)."""
+
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp(prefix='kit-trusted-'))
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.acct = os.path.join(self.home, 'acct')
+        self.work = os.path.join(self.home, 'work')
+        for d in (self.acct, self.work, os.path.join(self.home, '.claude')):
+            os.makedirs(d)
+
+    def test_an_account_folder_reads_its_own_file(self):
+        trust(self.acct, self.work)
+        trust(self.home)
+        self.assertTrue(A.folder_trusted(self.acct, self.work, self.home))
+        self.assertTrue(A.folder_trusted(self.acct, os.path.join(self.work, 'sub'), self.home))
+        self.assertFalse(A.folder_trusted(self.acct, self.acct, self.home))
+
+    def test_the_default_account_reads_the_home_file(self):
+        trust(self.home, self.work)
+        trust(self.acct)
+        self.assertTrue(A.folder_trusted(None, self.work, self.home))
+        self.assertTrue(A.folder_trusted(os.path.join(self.home, '.claude'), self.work, self.home))
+        self.assertFalse(A.folder_trusted(self.acct, self.work, self.home))
+
+    def test_no_file_or_a_broken_one_is_untrusted(self):
+        self.assertFalse(A.folder_trusted(self.acct, self.work, self.home))
+        with open(os.path.join(self.acct, '.claude.json'), 'w') as f:
+            f.write('{not json')
+        self.assertFalse(A.folder_trusted(self.acct, self.work, self.home))
+
+    def test_a_host_without_the_read_does_not_refuse(self):
+        with mock.patch.object(A, '_host_reads', return_value=object()):
+            self.assertTrue(A.folder_trusted(self.acct, self.work, self.home))
+            self.assertIsNone(A.trust_file(self.acct, self.home))
+            self.assertIsNone(A.with_trust({}, self.work))
+
+    def test_the_trust_file_is_the_one_folder_trusted_reads(self):
+        self.assertEqual(A.trust_file(self.acct, self.home), os.path.join(self.acct, '.claude.json'))
+        for default in (None, os.path.join(self.home, '.claude')):
+            self.assertEqual(A.trust_file(default, self.home), os.path.join(self.home, '.claude.json'))
+
+    def test_with_trust_is_the_hosts(self):
+        new = A.with_trust({}, self.work)
+        with open(os.path.join(self.acct, '.claude.json'), 'w') as f:
+            json.dump(new, f)
+        self.assertTrue(A.folder_trusted(self.acct, self.work, self.home))
 
 
 class HostReads(unittest.TestCase):

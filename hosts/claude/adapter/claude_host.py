@@ -7,7 +7,8 @@ Remote Control link), the CLI's usage-limit API error entry, and the machine-loc
 under ~/.claude.
 Moved here from kitlib/pmwatch by the host split (step 1); step 2 puts it behind SessionHost.
 Nothing in kitlib.pmwatch reads these paths or formats. The launcher's account reads take the
-login in .credentials.json (login_of) and the sign-in command (LOGIN) from here too, through
+login in .credentials.json (login_of), a folder's trust in .claude.json (trusted_of) and the
+sign-in command (LOGIN) from here too, through
 kitlib.host.registry.host_module.
 """
 import functools
@@ -235,6 +236,8 @@ def newest_finder(roots=None):
 # The launcher's credentials reads (kitlib.launcher.accounts, docs/launcher.md "Accounts"): the
 # command that signs a config folder in, run with its config-folder variable set to that folder.
 LOGIN = "claude auth login"
+# the file of an account's folder trust (trusted_of): in the config folder, and for ~/.claude in the home
+TRUST_FILE = ".claude.json"
 
 
 def login_of(data):
@@ -249,3 +252,60 @@ def login_of(data):
         return None
     held = bool(oauth.get("refreshToken")) and oauth.get("expiresAt") != 0 and not oauth.get("loginEnded")
     return held, oauth.get("refreshTokenExpiresAt")
+
+
+def _path_key(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def trusted_of(data, folder):
+    """True when an account's parsed .claude.json trusts `folder`: its `projects` holds the folder,
+    or one of its parent folders, with hasTrustDialogAccepted true (Claude writes Windows keys with
+    forward slashes; both sides are compared as normcase(realpath)). The parent match is observed, not
+    documented: a session in a linked worktree of a trusted repo opens with no prompt and no key of
+    its own (docs/launcher.md "Start")."""
+    projects = data.get("projects") if isinstance(data, dict) else None
+    if not isinstance(projects, dict):
+        return False
+    trusted = {_path_key(k) for k, v in projects.items()
+               if isinstance(k, str) and k and isinstance(v, dict) and v.get("hasTrustDialogAccepted") is True}
+    at = _path_key(folder)
+    while True:
+        if at in trusted:
+            return True
+        up = os.path.dirname(at)
+        if up == at:
+            return False
+        at = up
+
+
+TRUST_FLAG = "hasTrustDialogAccepted"
+
+
+def with_trust(data, folder):
+    """A copy of an account's parsed .claude.json with `folder`'s own `projects` entry trusted
+    (TRUST_FLAG true), every other key and field as read; None when that entry already is. The
+    entry is an existing key for the folder, kept as spelled (compared as normcase(normpath): `\\`
+    and `/` alike on Windows), else abspath(folder) with '/' for the separator, the form Claude
+    writes from its working folder (not realpath, which can turn a subst drive or junction into a
+    spelling Claude does not look up). A missing `projects` is made holding that one entry.
+    ValueError when the data, `projects` or the entry is not an object (docs/machine-setup.md
+    "Plain-session trust")."""
+    if not isinstance(data, dict):
+        raise ValueError("the file is not a JSON object")
+    projects = data.get("projects", {})
+    if not isinstance(projects, dict):
+        raise ValueError("its projects is not an object")
+    want = os.path.abspath(folder)
+    same = [k for k in projects if isinstance(k, str) and k
+            and os.path.normcase(os.path.normpath(k)) == os.path.normcase(want)]
+    key = same[0] if same else want.replace(os.sep, "/")
+    entry = projects.get(key, {})
+    if not isinstance(entry, dict):
+        raise ValueError('its projects["%s"] is not an object' % key)
+    if entry.get(TRUST_FLAG) is True:
+        return None
+    new = dict(data)
+    new["projects"] = dict(projects)
+    new["projects"][key] = dict(entry, **{TRUST_FLAG: True})
+    return new

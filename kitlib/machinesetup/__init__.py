@@ -44,7 +44,8 @@ On Linux (docs/machine-setup.md "Linux") the default mode first runs the box che
 (kitlib.machinesetup.linuxbox: WSL, root, a second kit user, a container, git and tmux, the
 containment tier with the delegation step offered below S1) in a `box` section of its own. The
 delegation step is `--delegation` (run_delegation; kitlib.machinesetup.delegation), a mode of its
-own run with sudo.
+own run with sudo. `--plain-trust N` (run_trust; kitlib.machinesetup.trust) writes account N's
+trust of the plain-session folder, a mode of its own.
 
 Nothing here prints or exits; run() gives the exit code and the lines.
 """
@@ -174,7 +175,9 @@ def run(ctx, apply=False, out=None):
 
 
 def _carry_out(name, plan, apply, emit, lines):
-    """Print `plan` and, with `apply`, make its changes in order: (exit code, lines)."""
+    """Print `plan` and, with `apply`, make its changes in order: (exit code, lines). A change whose
+    `do` returns a Report marked `unchanged` found nothing left to do when it ran: its lines are
+    printed and it is not counted as made."""
     emit(*plan.lines())
     if plan.refusals:
         emit(*['%s: REFUSED - %s' % (name, r) for r in plan.refusals])
@@ -199,10 +202,16 @@ def _carry_out(name, plan, apply, emit, lines):
             if not isinstance(e, Exception):                         # Ctrl+C, exit: report, then go on
                 raise
             return EXIT_REFUSED, lines
-        done.append(c.text)
         if isinstance(said, Report):                                 # a change's own report lines
             emit(*['  ' + l for l in said])
+        if getattr(said, 'unchanged', False):                        # nothing left to do by the time it ran
+            emit('not needed: %s' % c.text)
+            continue
+        done.append(c.text)
         emit('done: %s' % c.text)
+    if not done:
+        emit('%s: nothing to do' % name)
+        return EXIT_OK, lines
     emit('%s: made %d change(s); a second run reports nothing to do' % (name, len(done)))
     return EXIT_OK, lines
 
@@ -278,6 +287,25 @@ def run_delegation(ctx, apply=False, out=None):
     return _carry_out('delegation', delegation.survey(ctx, apply=apply), apply, emit, lines)
 
 
+def run_trust(ctx, apply=False, out=None):
+    """(exit code, lines) of the --plain-trust mode (kitlib.machinesetup.trust.survey; ctx a
+    trust.TrustContext): one account's trust of the plain folder, as run()."""
+    from . import trust
+    lines = []
+
+    def emit(*ls):
+        for l in ls:
+            lines.append(l)
+            if out:
+                out(l)
+
+    emit('plain-trust: %s' % ('APPLY' if apply else 'DRY RUN (nothing changed; add --apply to act)'),
+         '  kit:            %s' % ctx.kit,
+         '  account:        %s' % ctx.account,
+         '  home:           %s' % ctx.home)
+    return _carry_out('plain-trust', trust.survey(ctx), apply, emit, lines)
+
+
 class AgentTempContext(object):
     """What the agent temp init alone (tools/agent_temp_init.py) reads: the subset of Context that
     kitlib.machinesetup.agenttemp and the folder's ACL step use."""
@@ -321,4 +349,4 @@ def run_agent_temp(ctx, apply=False, out=None):
 
 
 __all__ = ['AgentTempContext', 'Change', 'Context', 'ManagedContext', 'Plan', 'account_dirs', 'run', 'run_agent_temp', 'run_delegation', 'run_managed', 'run_pointer',
-           'run_repo', 'survey', 'survey_agent_temp']
+           'run_repo', 'run_trust', 'survey', 'survey_agent_temp']

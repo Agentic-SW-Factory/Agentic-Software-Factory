@@ -381,8 +381,9 @@ the tunnel only the strong owner. An owner that is not strong on the tunnel list
 
 The owner's other writes are of role `owner`, and the owner logged in through Access reaches them
 all: answering a question, marking a to-do done, the settings, and starting a coordinator from the
-Settings page (POST `/api/v1/coordinators/start`, docs/hub-records.md "Coordinators"). A start's
-output is shown through the tunnel with each absolute path cut to its last part.
+Settings page (POST `/api/v1/coordinators/start`, docs/hub-records.md "Coordinators") or a plain
+session (POST `/api/v1/coordinators/plain`). A start's output is shown through the tunnel with each
+absolute path cut to its last part.
 
 ## Checked against Cloudflare's documentation
 

@@ -1,12 +1,15 @@
 """launch.py topic (kitlib/launcher/start.py topic): a plain session (no --agent) marked
 PM_KIT_ROLE=topic, named topic-<slug>, started in a linked worktree with its brief. Each refusal
-starts nothing. Dry runs (plan=True) and real runs on a FakeHost, so no case opens a window."""
+starts nothing. Dry runs (plan=True) and real runs on a FakeHost, so no case opens a window.
+launch.py plain (start.plain): a plain session in <AGENT_TEMP>/plain-session, in Plain."""
 import os
 import unittest
+from unittest import mock
 
 from kitlib.git import repo as gitrepo
 from kitlib.launcher import start, window
 from kitlib.launcher import settings as S
+from tests.launcher import fakes
 from tests.launcher.fakes import role_of, session
 from tests.launcher.test_start import Base
 
@@ -79,6 +82,91 @@ class Topic(Base):
     def test_a_live_topic_session_of_the_name_is_refused(self):
         self.host.procs = [session(4242, 'topic-brain-ui', agent='x')]
         self.refused("A session named 'topic-brain-ui' is already running (PID 4242)")
+
+
+class Plain(Base):
+    """AGENT_TEMP is set in a patched environment, and the user environment read is patched off."""
+    NAME = 'plain-261010-120000-a1'
+
+    def setUp(self):
+        Base.setUp(self)
+        self.temp = os.path.join(self.h.root, 'agent-temp')
+        self.folder = os.path.join(self.temp, start.PLAIN_FOLDER)
+        self.sub = os.path.join(self.folder, self.NAME)
+        self.env({'AGENT_TEMP': self.temp})
+
+    def env(self, environ):
+        for p in (mock.patch.dict(os.environ, environ), mock.patch.object(start.kuser, 'user_env', return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def plain(self, plan=False, account='1'):
+        return '\n'.join(start.plain(self.h.settings, self.host, account, plan))
+
+    def refused(self, msg, **kw):
+        with self.assertRaises(S.LaunchError) as c:
+            self.plain(**kw)
+        self.assertIn(msg, str(c.exception))
+        self.assertEqual(self.host.opened, [])
+        return c.exception
+
+    def test_a_real_run_makes_its_scratch_folder_and_opens_a_plain_window_there(self):
+        out = self.plain()
+        self.assertTrue(os.path.isdir(self.sub))
+        text, = self.host.opened
+        self.assertNotIn('--agent', text)
+        self.assertEqual(role_of(text), window.PLAIN)
+        self.assertIn("--remote-control '%s' -n '%s' " % (self.NAME, self.NAME), text)
+        self.assertIn('Set-Location %s' % window.q(self.folder), text)
+        self.assertIn('Put the files you make in %s' % self.sub, text)
+        self.assertIn("stop --name '%s'" % self.NAME, out)
+
+    def test_plan_writes_nothing_and_with_no_folder_opens_no_script(self):
+        out = self.plain(plan=True)
+        self.assertIn('Would make %s and %s' % (self.folder, self.sub), out)
+        self.assertNotIn('Would open', out)
+        os.makedirs(self.folder)
+        self.assertIn('Would open a new window running:', self.plain(plan=True))
+        self.assertFalse(os.path.exists(self.sub))
+        self.assertEqual(self.host.opened, [])
+
+    def test_an_untrusted_account_is_refused_before_anything_is_made(self):
+        fakes.trust(self.h.accounts['1'][0])
+        cfg = os.path.join(self.h.accounts['1'][0], '.claude.json')
+        with open(cfg, 'rb') as f:
+            before = f.read()
+        e = self.refused('account 1 does not trust %s' % self.folder)
+        self.assertIn('have the kit write it once: %s (a dry run; add --apply)' % start.plain_trust_cmd('1'), str(e))
+        self.assertIn('machine_setup.py" --plain-trust 1', start.plain_trust_cmd('1'))
+        self.refused('account 1 does not trust', plan=True)
+        self.assertFalse(os.path.exists(self.temp))
+        with open(cfg, 'rb') as f:
+            self.assertEqual(f.read(), before)
+
+    def test_auto_or_no_account_is_refused(self):
+        for account in ('auto', '', None):
+            self.refused('must be an account number', account=account)
+
+    def test_no_agent_temp_is_refused(self):
+        self.env({'AGENT_TEMP': ''})
+        self.refused('AGENT_TEMP is not set')
+
+    def test_a_live_session_of_the_name_is_refused(self):
+        self.host.procs = [session(4242, self.NAME, agent='x')]
+        self.refused('wait a second')
+        self.assertFalse(os.path.exists(self.sub))
+
+    def test_a_window_that_fails_removes_its_scratch_folder_only(self):
+        with mock.patch.object(self.host, 'open_window', side_effect=OSError('no window')):
+            e = self.refused('OSError: no window')
+        self.assertFalse(os.path.exists(self.sub))
+        self.assertTrue(os.path.isdir(self.folder))
+        self.assertIn('Launch failed; removed %s' % self.sub, e.lines)
+
+    def test_an_account_not_signed_in_is_refused_before_anything_is_made(self):
+        self.signed_out('2')
+        self.refused('not signed in', account='2')
+        self.assertFalse(os.path.exists(self.temp))
 
 
 if __name__ == '__main__':

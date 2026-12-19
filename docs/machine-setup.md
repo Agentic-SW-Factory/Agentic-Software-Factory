@@ -10,9 +10,10 @@ python tools/machine_setup.py --repo PATH --owner-email EMAIL --agent-email EMAI
 python tools/machine_setup.py --managed-settings [--kit DIR] [--home DIR] [--apply]
 python tools/machine_setup.py --pm-repo PATH [--kit DIR] [--apply]
 python tools/machine_setup.py --delegation [--kit DIR] [--apply]
+python tools/machine_setup.py --plain-trust N [--kit DIR] [--home DIR] [--apply]
 ```
 
-Six modes:
+Seven modes:
 
 - **The default** ("Default mode" below): the guard's entry in each Claude account's `settings.json`, the kit plugin on each host machine setup installs, the owner's email in the machine config ("Owner email") and the agents' temp folder ("Extras"). `--fresh` (`-Fresh`) is its old name and is still accepted.
 - **`--old-kit DIR`** (`-OldKit`): switches a machine's Claude config folders from an older kit clone to this kit checkout: each account's `settings.json` (with every link the clone's setup left reported, "Links"), the owner's email and the machine extras (the schedule shortcut, the agents' temp folder with its sweep, and `KIT_MACHINE_LOCK`).
@@ -20,6 +21,7 @@ Six modes:
 - **`--managed-settings`** (`-ManagedSettings`): writes Claude Code's machine-wide managed settings file from the kit's template, and nothing else ("Managed settings" below). `--apply` needs an elevated terminal.
 - **`--pm-repo PATH`**: sets the data repo pointer in the registry to the data repo's work tree PATH, and nothing else ("Data repo pointer" below). `--apply` needs an elevated terminal. The PowerShell wrapper's switch is `-PmRepo PATH` (`installer/machine-setup.ps1`): a mode of its own that takes only `-Python` and `-Apply` (docs/install.md step 1).
 - **`--delegation`**: Linux only, the one root step that gives strong containment, and nothing else ("Linux" below). `--apply` runs as root, through sudo.
+- **`--plain-trust N`**: writes launcher account N's trust of the plain-session folder into its `.claude.json`, one key and nothing else ("Plain-session trust" below). No PowerShell switch.
 
 Run it from the kit's main checkout, not a worktree: `--kit` defaults to the checkout the tool is in, and every hook path and shortcut names that folder. Run from a plugin export (`<export root>/<sha12>`, docs/plugin-source.md "Layout"), in every mode `--kit` defaults to the main checkout the export's `.pm-kit-export` marker records (`kitlib.pluginsource` `default_kit`), since every plugin refresh replaces the export folder; when that checkout has moved or gone, the tool prints `REFUSED: <export>: this is an export; pass --kit <kit checkout>` and exits 1.
 
@@ -29,7 +31,7 @@ Run it from the kit's main checkout, not a worktree: `--kit` defaults to the che
 - **Refusals.** Any refusal stops the run before anything changes: an old-kit path in a settings file that this step neither removes nor re-points, a hook path it cannot resolve, a settings file it cannot read or must not replace, a machine config it cannot read, a kit file a path would need, a missing config folder, or `--kit` equal to `--old-kit`. Each refusal names the file and path.
 - **Part-way failure.** If a change fails under `--apply`, whatever the error, it stops there. It prints the change, the error, how to restore that change by hand, and the changes already made. Every line is printed as it is produced.
 
-Exit codes: 0 done, dry run printed or nothing to do; 1 refused or stopped; 2 usage: both `--old-kit` and `--fresh`, a `--repo` option without `--repo` or a machine option with it, `--managed-settings` with any option but `--kit`, `--home` and `--apply`, `--pm-repo` or `--delegation` with any option but `--kit` and `--apply`, two modes at once (the wrapper also exits 2 for `-OldKit` with `-Fresh`, `-ManagedSettings` with `-OldKit` or `-Fresh`, a `-Python` that is not a file, or, without `-Python`, with no `python` on PATH). `--repo` has its own codes (docs/install.md).
+Exit codes: 0 done, dry run printed or nothing to do; 1 refused or stopped; 2 usage: both `--old-kit` and `--fresh`, a `--repo` option without `--repo` or a machine option with it, `--managed-settings` with any option but `--kit`, `--home` and `--apply`, `--pm-repo` or `--delegation` with any option but `--kit` and `--apply`, `--plain-trust` with any option but `--kit`, `--home` and `--apply`, two modes at once (the wrapper also exits 2 for `-OldKit` with `-Fresh`, `-ManagedSettings` with `-OldKit` or `-Fresh`, a `-Python` that is not a file, or, without `-Python`, with no `python` on PATH). `--repo` has its own codes (docs/install.md).
 
 The wrapper runs the tool under `-Python <python.exe>` when given, else under the `python` on PATH.
 
@@ -183,6 +185,15 @@ Paths show the home folder as `%USERPROFILE%`; the printed removal commands are 
 - **Elevation.** The value is under HKLM, so `--apply` is refused unless the process is elevated (`Host.is_admin`); the refusal names the command and the `reg add` that does the same by hand. Nothing elevates itself. A dry run notes that `--apply` would be refused.
 - **The plan.** One change: set the value, or replace the one there (named). Its detail line is the `reg add` that does the same by hand; the restore line is `reg delete "HKLM\SOFTWARE\pm-kit" /v pm_repo /f /reg:64` for a new value, or the `reg add` of the old one. A value already equal to PATH is nothing to do. A value there that cannot be read (for example a REG_EXPAND_SZ) is noted and replaced, with no restore line: it is not absent, so `reg delete` would be wrong, and the note says to record it first (`reg query`).
 - **Under the kit's tests** the registry is never written: `Registry.write` raises when `kitlib.config.user.fenced()`.
+
+## Plain-session trust
+
+`kitlib/machinesetup/trust.py`; `tools/machine_setup.py --plain-trust N [--kit DIR] [--home DIR] [--apply]` (`run_trust`, `survey`). A plain session the hub starts (docs/launcher.md "Plain") opens Claude in `<agent temp>/plain-session` under launcher account N; an account that does not trust that folder would wait on its trust prompt in a minimized window, so `launch.py plain` refuses it and names this command. It writes the one key that prompt writes, `projects[<folder>].hasTrustDialogAccepted` = `true`, in the file the launcher reads (`accounts.trust_file`: `<home>/.claude.json` for the default `~/.claude`, else `<config folder>/.claude.json`), and nothing else. Only the owner runs it: no launch, hub start or hub job calls it; the guard refuses `machine_setup.py ... --apply` in an agent session, and delegations exclude it (docs/delegations.md E2).
+
+- **Checked first.** N must be an account number in `launcher.accounts`, signed in (`accounts.launch_dir`), and `AGENT_TEMP` must be set (`start.plain_folder`). The file must be there (Claude was opened once on that account), not a link, a JSON object, and laid out as the kit writes JSON: re-serialising it unchanged (`settings.read`, `settings.write`) must give back its exact bytes, or writing one key would rewrite the whole file, and it is refused with nothing written. A `projects` or entry that is not an object is refused too. Each refusal exits 1.
+- **The key.** The host's `with_trust` (`hosts/claude/adapter/claude_host.py`) sets it on the folder's own entry: an existing key for the folder kept as spelled, else `abspath` with `/`, every other field and key as read. It matches keys by `normcase(normpath)`, with `\` and `/` alike, but `trusted_of` compares `normcase(realpath)`: under a subst drive or a junction the two can disagree, and the result is at most one plain start that refuses again or waits on its prompt.
+- **The write.** `--apply` re-reads the file and sets the key on what it holds then: it backs the file up first (`.claude.json.machine-setup-<date>-plain-trust.bak`, next to it), replaces it and reads it back. The backup's name and the restore line that copies it back are printed only once the backup is written, so a stop before it names none. A file already trusting the folder is nothing to do, at the survey or, when it trusts it by the time of the write, at `--apply` (`not needed:`, no backup, not counted as a change made).
+- **Close the account's sessions first.** A running Claude session rewrites `.claude.json` from what it holds, and can drop the key. The read-back stops the run with the restore line when the key is gone straight after; a second dry run shows whether it held later.
 
 ## Linux
 

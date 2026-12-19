@@ -314,6 +314,7 @@ ROWS = {
     ('POST', '/settings'): (None, SETTINGS_BODY, None),
     ('GET', '/coordinators'): (None, None, None),
     ('POST', '/coordinators/start'): (None, START_BODY, None),
+    ('POST', '/coordinators/plain'): (None, {'account': '1'}, None),
     ('GET', '/demo/reviewers'): (None, None, None),
     ('POST', '/demo/reviewers'): (None, {'email': 'new.reviewer@example.invalid',
                                          'projects': ['alpha']}, None),
@@ -438,6 +439,7 @@ class RolesCase(unittest.TestCase):
                         SKILL_EDIT.encode('utf-8'))),
                     reviewers=roster(tempfile.mkdtemp(dir=root)))
         a.coord_start = queued
+        a.plain_start = lambda account: None
         return store, a, doc_id
 
     def test_every_route_has_a_role_and_a_row(self):
@@ -490,8 +492,9 @@ class RolesCase(unittest.TestCase):
                 ('GET', '/schedules'): ANY, ('POST', '/schedules'): OWNER,
                 # the owner's crossover mode and coordinator switches, as for schedules
                 ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
-                # who runs; the owner starts one, here or through the tunnel
+                # who runs; the owner starts one, or a plain session, here or through the tunnel
                 ('GET', '/coordinators'): ANY, ('POST', '/coordinators/start'): OWNER,
+                ('POST', '/coordinators/plain'): OWNER,
                 # a demo reviewer's email is the owner's to see: the list too is no ANY read
                 ('GET', '/demo/reviewers'): OWNER, ('POST', '/demo/reviewers'): OWNER,
                 ('POST', '/demo/reviewers/{id}/projects'): OWNER,

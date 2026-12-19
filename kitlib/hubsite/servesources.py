@@ -96,6 +96,9 @@ class Sources(object):
                    job (through run_job), callable() -> {queued, last}. Set by that job's make
                    (kitlib.hubjobs.coord_restart "Owner starts"); None without it. build() hands
                    both to the Api (POST and GET coordinators, kitlib.hubsite.apicoords).
+      plain_start  the same job's owner plain start: callable(account) queues one and runs the job.
+                   Set by that job's make; None without it. build() hands it to the Api (POST
+                   coordinators/plain).
     """
 
     def __init__(self, tokens=None, static_dir=STATIC_DIR, pm_data=None, notices=None, repos=None,
@@ -112,6 +115,7 @@ class Sources(object):
         self.run_job = None
         self.coord_start = None
         self.coord_starts = None
+        self.plain_start = None
         self.findings = findings
         self.lock = lock
         self.push = push
