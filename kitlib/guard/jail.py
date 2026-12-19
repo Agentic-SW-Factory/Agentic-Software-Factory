@@ -28,6 +28,11 @@ An agent session writes only inside its roots:
                    coordinator-marked main session (GROUP_MARKS) gets each as a root too (GROUP),
                    and so reaches its main checkout. Each member's read-only and add-only data roots
                    join as PEER roots, which only deny: judge never counts one as an allow.
+  pack repos       the machine config's plugin_packs main checkouts of the packs the session's .kit.json
+                   writes true (pack_tops). A file write and git that changes a checkout reach their
+                   linked worktrees under them (sibling with packs; a kit tool's -C and git's made
+                   paths stay group-only); never the main checkout, except kit-coord's worktree_new
+                   for a coordinator (pack_top, kitlib.guard.mcpcheckout). PEER roots as a member's.
 A root of any kind on, over or inside either home machine config folder or (Linux) the user's PM-repo
 pointer file (user_pointer_file), or on or inside the PM repository's <pointer>/.pm-kit, is dropped unless it is read-only (roots, touches_config): a data
 root, TMP or AGENT_TEMP at the home folder would otherwise open the machine config. A root that
@@ -78,16 +83,14 @@ def inside(path, root):
 
 
 class Root(object):
-    __slots__ = ('path', 'kind', 'mode', 'real', 'strict', 'of')
+    __slots__ = ('path', 'kind', 'mode', 'real', 'strict')
 
-    def __init__(self, path, kind, mode=OPEN, of=None):
-        self.path, self.kind, self.mode, self.of = path, kind, mode, of     # of: a PEER root's main checkout
+    def __init__(self, path, kind, mode=OPEN):
+        self.path, self.kind, self.mode = path, kind, mode
         self.real = real(path)
         self.strict = allow_real(path) or self.real     # what it allows (real, strict)
 
     def label(self):
-        if self.kind == PEER:
-            return '"%s" (%s, %s, from "%s/.kit.json")' % (fwd(self.path), self.kind, self.mode, fwd(self.of))
         if self.kind in (DATA, MARK):
             return '"%s" (%s, %s)' % (fwd(self.path), self.kind, self.mode)
         return '"%s" (%s)' % (fwd(self.path), self.kind)
@@ -134,15 +137,15 @@ def held(ctx, target, there):
     return inside(real(target, strict), real(there.top, strict)) and not touches_config(ctx, there.top)
 
 
-def sibling(ctx, target, cwd):
+def sibling(ctx, target, cwd, packs=False):
     """True when `target` lies in a linked worktree under the main checkout of the repository `cwd`
-    belongs to (same_repo), or of a repository grouped with it (group_repo): what a session in the main
-    checkout reaches through its own root, given to one in a linked worktree too. Never a main checkout,
-    nor the PM data worktree (Ctx.place answers it as MAIN; none while the guard cannot tell which it is,
-    Ctx.pm_data_error)."""
+    belongs to (same_repo), or of a repository grouped with it (group_repo), or with `packs` of a pack
+    repository it uses (pack_tops): what a session in the main checkout reaches through its own root, given
+    to one in a linked worktree too. Never a main checkout, nor the PM data worktree (Ctx.place answers it
+    as MAIN; none while the guard cannot tell which it is, Ctx.pm_data_error)."""
     there = None if not target or ctx.pm_data_error(target) else same_repo(ctx, target, cwd)
     if there is None:
-        return group_repo(ctx, target, cwd) is not None
+        return group_repo(ctx, target, group_tops(ctx, cwd) + (pack_tops(ctx, cwd) if packs else [])) is not None
     main = there.kind == repo.LINKED and ctx.main_top(cwd)
     return bool(main) and inside(real(there.top, paths.posix()), real(main, paths.posix()))
 
@@ -155,15 +158,14 @@ def coordinator(mark):
 def reach(ctx, target, cwd, mark=None):
     """The Place of `target` when it is a work tree of `cwd`'s repository (same_repo), or of one grouped
     with it (group_repo): its linked worktrees, and its main checkout for a coordinator mark only."""
-    return same_repo(ctx, target, cwd) or group_repo(ctx, target, cwd, coordinator(mark))
+    return same_repo(ctx, target, cwd) or group_repo(ctx, target, group_tops(ctx, cwd), coordinator(mark))
 
 
-def group_repo(ctx, target, cwd, main_ok=False):
-    """The Place of `target` when it lies in a work tree of a repository grouped with `cwd`'s (group_tops):
-    a linked worktree under that repository's main checkout, or with `main_ok` the main checkout itself,
-    held (held). Else None: no group, another repository, the PM data worktree, or a link out."""
-    tops = group_tops(ctx, cwd) if target and cwd else []
-    there = ctx.place(target) if tops and not ctx.pm_data_error(target) else None
+def group_repo(ctx, target, tops, main_ok=False):
+    """The Place of `target` when it lies in a work tree of the repository whose main checkout is one of `tops`
+    (group_tops, pack_tops): a linked worktree under that main checkout, or with `main_ok` the main checkout itself,
+    held (held). Else None: no tops, another repository, the PM data worktree, or a link out."""
+    there = ctx.place(target) if target and tops and not ctx.pm_data_error(target) else None
     if there is None or not there.top or there.kind not in ((repo.MAIN, repo.LINKED) if main_ok else (repo.LINKED,)) \
             or ctx.is_pm_data(target):
         return None
@@ -185,6 +187,32 @@ def group_tops(ctx, cwd):
     strict, own = paths.posix(), ctx.main_top(cwd)
     return kpm.repo_group(table, own and real(own, strict), real=lambda p: real(p, strict),
                           keep=lambda p: member(ctx, p))
+
+
+def pack_tops(ctx, cwd):
+    """The machine config's plugin_packs main checkouts (kitlib.pluginsource.layout.PACKS_KEY) of the packs the
+    .kit.json of the main checkout `cwd` belongs to writes true (`packs`.<pack>, Config.written: the schema's
+    default grants nothing), each a member (member) other than that main checkout (real, strict). None at all with
+    no cwd, while the guard cannot tell the PM data worktree (Ctx.pm_data_error), for a config the strict reader
+    refuses (Ctx.user's tolerant read), with any entry malformed (layout.pack_errors) or no .kit.json that loads."""
+    user = ctx.user() if cwd else {}
+    table = user.get('plugin_packs')
+    if not isinstance(table, dict) or user.get('error') or ctx.pm_data_error():
+        return []
+    from kitlib.pluginsource import layout          # only with the key set
+    cfg = None if layout.pack_errors(table) else ctx.config(cwd)
+    if cfg is None:
+        return []
+    strict, own = paths.posix(), ctx.main_top(cwd)
+    own = own and real(own, strict)
+    return [p for k, p in sorted(table.items()) if not k.startswith('_') and cfg.written('packs', k) is True
+            and member(ctx, p) and real(p, strict) != own]
+
+
+def pack_top(ctx, target, cwd):
+    """True when `target` is, real and strict, a pack_tops main checkout of `cwd`'s repository."""
+    strict = paths.posix()
+    return bool(target) and real(target, strict) in {real(t, strict) for t in pack_tops(ctx, cwd)}
 
 
 def member(ctx, path):
@@ -313,7 +341,8 @@ def roots(ctx, cwd, is_root, mark=None, dev=None, dropped=None):
     session write the machine config. A read-only root only denies, so it is kept. `dev`, the Dev
     Drive's root (dev_root) when the outer bound denies: a data or mark root off it that may write
     is dropped too, and appended to the list `dropped` when one is given. A coordinator mark adds each
-    group_tops main checkout (GROUP); every session gets their read-only and add-only data roots (PEER)."""
+    group_tops main checkout (GROUP); every session gets their read-only and add-only data roots, and the
+    pack_tops ones' (PEER)."""
     out = []
     own = own_root(ctx, cwd, is_root)
     if own:
@@ -323,7 +352,8 @@ def roots(ctx, cwd, is_root, mark=None, dev=None, dropped=None):
     out.extend(Root(p, MARK, mode) for p, mode in mark_roots(ctx, mark))
     tops = group_tops(ctx, cwd)
     out.extend(Root(top, GROUP) for top in tops if coordinator(mark))
-    out.extend(Root(p, PEER, mode, top) for top in tops for p, mode in data_roots(ctx, top) if mode != OPEN)
+    out.extend(Root(p, PEER, mode) for top in tops + pack_tops(ctx, cwd) for p, mode in data_roots(ctx, top)
+               if mode != OPEN)
     kept = []
     for r in out:
         if r.mode != READ_ONLY and touches_config(ctx, r.path):
@@ -397,4 +427,5 @@ def destination(rs, dev=None, kinds=(CHECKOUT, TEMP)):
 
 
 def describe(rs):
-    return ', '.join(r.label() for r in rs) or 'none'
+    """The roots an OUTSIDE refusal lists: only those that allow some write (no PEER, no read-only one)."""
+    return ', '.join(r.label() for r in rs if r.kind != PEER and r.mode != READ_ONLY) or 'none'

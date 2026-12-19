@@ -45,6 +45,27 @@ if not os.path.isfile(os.path.join(live, '.pm-kit-export')):
     raise SystemExit('stale pm-kit pointer: no live kit')
 ```
 
+## Verifying a pinned feed folder
+
+A reader of another repository's sha256-pinned feed folder (a published "build-kit" folder, say) checks the files it will use with the kit's `tools/pinned_feed.py`, instead of keeping its own copy of the check. The pin is the sha256 of the folder's `SHA256SUMS` (`<64 lowercase hex>  <path>` lines, `/` paths relative to the folder), and each file the reader names must be listed there with its own sha256. Find the kit folder from the live pointer as "For processes outside the kit" says, never from `PM_KIT_ROOT`.
+
+`python <kit>/tools/pinned_feed.py verify <folder> --pin <sha256> --file <path> [--file <path> ...]`
+
+- Exit 0: every named file is listed and matches; stdout is `OK <n> files` and each path. Exit 1: stdout is `REFUSED: <reason>`; use nothing from the folder. Exit 2: a usage error, on stderr. Exit 130: Ctrl+C.
+- Refused: a pin that is not 64 lowercase hex, no `--file`, a missing or changed `SHA256SUMS`, a line that is not `<sha256>  <path>`, a path listed twice (compared casefolded), a named file that is unlisted, missing or changed, and a name that is not a plain `/` path (`..`, `\`, a drive, UNC, NUL, a `.` or empty segment, a trailing dot or space). A listed file nobody named is not read; a folder holding files `SHA256SUMS` does not list is the publisher's check.
+- Limits: a name outside the plain set (a space, say) is refused. A link or junction is followed and one that leaves the folder is refused, but a hostile link inside it is not looked for: the publisher is the only writer of the folder.
+- A PowerShell caller needs `python` (Python 3, standard library only) on the PATH of the machine that runs it; the PowerShell scripts of a repo that ran none before gain that requirement. A Python caller runs the tool with its own interpreter (`sys.executable`).
+- PowerShell 5.1: no `2>&1` (5.1 turns a native command's stderr lines into error records); a refusal's reason is on stdout.
+
+```powershell
+$p = Get-Content "$env:LOCALAPPDATA\pm-kit\plugin-live.json" -Raw | ConvertFrom-Json
+if (-not (Test-Path (Join-Path $p.path '.pm-kit-export'))) { throw 'stale pm-kit pointer' }
+$out = & python (Join-Path $p.path 'tools\pinned_feed.py') verify $dir --pin $pin --file 'buildscripts/_common.ps1'
+if ($LASTEXITCODE -ne 0) { throw "pinned_feed exit ${LASTEXITCODE}: $($out -join "`n")" }
+```
+
+A Python reader reads the live pointer as the Python snippet above does, then runs `subprocess.run([sys.executable, os.path.join(live, 'tools', 'pinned_feed.py'), 'verify', folder, '--pin', pin, '--file', rel])` and refuses on a non-zero return code (the reason is in stdout); code inside the kit calls `kitlib.pinnedfeed.verify.verify(folder, pin, files)`, which returns the sorted paths or raises `Refused`.
+
 ## Refresh
 
 `python tools/plugin_refresh.py` is a dry run. It prints the plan and writes nothing. With `--apply`, it does the following (`kitlib.pluginsource` `refresh`):
@@ -77,7 +98,8 @@ A pack (docs/content.md "Packs") can live in a repository of its own, which keep
 - **Left out.** A pack plugin root whose pack has no skill in the composed tree is left out of the export, so an export of a kit that no longer holds the pack, with no pack laid over, names no pack plugin and checks no pack server.
 - **The version** is one, stamped on every manifest (core, each host's, each pack's): `<kit version>-main.<kit count>.<pack count>`, a count for each pack by name, so a push to the pack alone reinstalls Claude's plugins and Codex's. Removing the key goes back to `main.<kit count>` once, which sorts lower: a host may keep the pack's copy until the next kit landing.
 - **The folder** is named by `folder_name`: the first 12 hex of a sha1 over the kit sha and each `<pack>=<sha>`, so a push to the pack alone is a new folder and every reader of a 12-hex folder name is unchanged. An existing folder is kept only when its marker's `sha` and `packs` both match (`layout` `matches`, which "current" in "Refresh" uses on the marker and `state.json` too). Codex's `in_use` reads the marker's `folder`.
-- **Who fetches the pack.** The kit never fetches the pack. The checkout `plugin_packs` names is the pack repository's main checkout, from which its landings push, so its `refs/remotes/<remote>/main` moves with each landing. A pack pushed from anywhere else is behind until the owner or the pack's coordinator runs `git -C <checkout> fetch origin`: until then the refresh says `fetch the pack first` and the hub job skips with BEHIND `pack` ("Hub refresh").
+- **Who fetches the pack.** The refresh never fetches the pack. A coordinator whose repository's `.kit.json` writes the pack true may make a `pack/<slug>` worktree in it with `kit-coord` `worktree_new`, which fetches in the pack checkout, so its tracking ref may move before a landing moves it. The checkout `plugin_packs` names is the pack repository's main checkout, from which its landings push, so its `refs/remotes/<remote>/main` moves with each landing. A pack pushed from anywhere else is behind until the owner or the pack's coordinator runs `git -C <checkout> fetch origin`: until then the refresh says `fetch the pack first` and the hub job skips with BEHIND `pack` ("Hub refresh").
+- **The guard** reads `plugin_packs` too: a repository whose `.kit.json` writes a pack true reaches the linked worktrees of that pack's checkout, and its coordinator makes new ones there (docs/guard-jail-roles.md "Write jail", pack repos).
 - **Older kit copies** refuse a machine config holding a key they do not know, the whole config. Set the key only when no copy in use predates it: `hub.py setup --check` sees every export, pin and account install; the Codex cache and the running hub's own copy are checked by hand (docs/install.md "Moving the creative pack to its own repository", step 7).
 
 ## Prune

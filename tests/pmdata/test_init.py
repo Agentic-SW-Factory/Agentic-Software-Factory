@@ -397,6 +397,19 @@ class ReviewFixTest(_Base):
     def test_a_file_url_of_the_public_path_is_refused(self):
         self.refused(url='file:///' + self.repo.remote.replace('\\', '/'))
 
+    def test_a_file_url_with_a_host_of_the_public_path_is_refused(self):
+        path = self.repo.remote.replace('\\', '/').lstrip('/')
+        self.refused(url='file:///q@[z]/' + path)       # git reads the path after the `@[..]` group
+        self.refused(url='file:///q@[a/b]/' + path)
+        self.refused(url='file:///q@[z]\\a/' + path)    # a `\` is no `/` while git finds the end
+        if os.sep == '/':
+            self.refused(url='file://anyhost/' + path)  # POSIX git drops the host; Windows keeps UNC
+            self.refused(url='file://a\\b/' + path)
+            self.refused(url='file://h%2F' + path)      # decoded to host `h`, then dropped
+        else:
+            self.refused(url='file://' + path)          # Windows git reads a drive right after `file://` as the path
+        self.refused(url='file:///' + path.replace('/', '%2F'))     # git decodes the url first
+
     def test_a_public_remote_with_no_url_fails_closed(self):
         self.repo.git('config', '--unset', 'remote.origin.url')
         out = self.refused(url=self.private)
@@ -629,15 +642,66 @@ class CompareUrlTest(unittest.TestCase):
     def test_scp_without_a_user_and_file_urls(self):
         self.assertEqual(pminit.compare_url('github.com:org/kit.git'),
                          pminit.compare_url('https://github.com/org/kit'))
-        self.assertEqual(pminit.compare_url('file:///c:/x/k.git'), pminit.compare_url('c:/x/k'))
+        if os.sep == '\\':          # on POSIX git reads `/c:/x/k` as it is
+            self.assertEqual(pminit.compare_url('file:///c:/x/k.git'), pminit.compare_url('c:/x/k'))
         self.assertEqual(pminit.compare_url('C:/x/k'), 'c:/x/k')          # a drive is no host
 
     def test_unc_paths_and_file_urls_of_a_share_compare_equal(self):
         unc = pminit.compare_url('\\\\Server\\Share\\k.git')
-        self.assertEqual(unc, '//server/share/k')
-        self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
+        self.assertEqual(unc, '//server/share/k' if os.sep == '\\' else '/server/share/k')
         self.assertEqual(pminit.compare_url('file:////server/share/k.git/'), unc)
-        self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))
+        if os.sep == '\\':          # on POSIX a file url's host is dropped (the next test)
+            self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
+            self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))
+            drive = pminit.compare_url('c:/x/k')
+            for url in ('file:///q@[z]/c:/x/k', 'file:///q@[a/b]/c:/x/k', 'file:///q@[z]\\a/c:/x/k'):
+                self.assertEqual(pminit.compare_url(url), drive, url)       # git reads these
+            for url in ('file:///[z]/c:/x/k', 'file:///[h/x]/c:/x/k', 'file:///q@[z/c:/x/k',
+                        'file:///q@[z]/a/c:/x/k', 'file://h@[z]/c:/x/k'):
+                self.assertNotEqual(pminit.compare_url(url), drive, url)    # git does not
+
+    @unittest.skipIf(os.sep == '\\', 'git drops a file url host on POSIX; Windows keeps UNC')
+    def test_file_url_host_is_dropped_on_posix(self):
+        k = pminit.compare_url('/tmp/k')
+        for url in ('file://anyhost/tmp/k.git', 'file://x:99/tmp/k', 'file://u@h/tmp/k', 'file:////tmp/k',
+                    'file://[h/x]/tmp/k', 'file:///q@[z]/tmp/k', 'file://[y/tmp/k'):
+            self.assertEqual(pminit.compare_url(url), k, url)
+        self.assertEqual(pminit.compare_url('file:///c:/x/k'), '/c:/x/k')
+        for url in ('file://a\\b/tmp/k', 'file://a\\\\b/tmp/k', 'file://[a\\b]/tmp/k'):
+            self.assertEqual(pminit.compare_url(url), k, url)               # a `\` is part of the host
+        self.assertNotEqual(pminit.compare_url('file://a\\b/x/tmp/k'), k)
+        self.assertNotEqual(pminit.compare_url('file://h/x[y]/tmp/k'), k)     # a `[` off the host start is plain
+        self.assertEqual(pminit.compare_url('file://[a/b]/x@[c/tmp/k'),       # no chaining after an unclosed `@[`
+                         pminit.compare_url('/b]/x@[c/tmp/k'))
+
+    def test_a_percent_encoded_url_is_read_as_git_reads_it(self):
+        k = pminit.compare_url('/tmp/k')
+        for url in ('file:///tmp%2Fk', 'file://%2Ftmp%2Fk', 'file:///tm%70/%6B', 'file://h%2F/tmp/k'):
+            if os.sep == '/' or not url.startswith('file://h'):
+                self.assertEqual(pminit.compare_url(url), k, url)
+        self.assertEqual(pminit.compare_url('file:///tmp/caf%C3%A9'), pminit.compare_url('/tmp/caf\u00e9'))   # UTF-8 bytes
+        self.assertEqual(pminit.compare_url('file:///tmp%2fk'), k)                  # lowercase hex
+        self.assertEqual(pminit.compare_url('file:///tmp/a%2541'), '/tmp/a%41')     # decoded once
+        self.assertNotEqual(pminit.compare_url('file:///tmp/a%2541'), '/tmp/aa')
+        self.assertEqual(pminit.compare_url('file:///tmp/a%00b'), '/tmp/a%00b')     # git skips `%00`
+        self.assertEqual(pminit.compare_url('file:///tmp/a%zz'), '/tmp/a%zz')
+        self.assertEqual(pminit.compare_url('ssh://h%2Fx/p'), pminit.compare_url('ssh://h/x/p'))
+        self.assertEqual(pminit.compare_url('ssh://u%40h/p'), pminit.compare_url('ssh://u@h/p'))
+        self.assertEqual(pminit.compare_url('https://github.com/o%72g/kit'), 'github.com/org/kit')
+        self.assertEqual(pminit.compare_url('u%40h:p%2Fq'), 'u%40h/p%2fq')          # scp-style: not decoded
+        if os.sep == '/':
+            self.assertEqual(pminit.compare_url('file://a%5Cb/tmp/k'), k)          # `\` is part of the host
+            self.assertNotEqual(pminit.compare_url('file://a%5Cb/x/tmp/k'), k)
+            self.assertNotEqual(pminit.compare_url('file://h%2Fx/tmp/k'), k)       # host `h`, path `/x/tmp/k`
+
+    @unittest.skipUnless(os.sep == '\\', 'a drive after `file://` is a path on Windows only')
+    def test_a_file_url_with_a_drive_after_the_slashes_is_the_drive_path(self):
+        drive = pminit.compare_url('c:/x/k')
+        for url in ('file://c:/x/k', 'file://c:\\x\\k', 'file://c%3A/x/k', 'file://%2Fc:/x/k'):
+            self.assertEqual(pminit.compare_url(url), drive, url)
+        for url in ('file:///q@[z]c:/x/k', 'file://[z]c:/x/k', 'file://q@c:/x/k', 'file://z/c:/x/k',
+                    'file://x@[z]c:/x/k'):
+            self.assertNotEqual(pminit.compare_url(url), drive, url)       # git refuses these
 
     def test_spellings_of_one_repository_compare_equal(self):
         same = ('https://github.com/Org/Kit.git', 'https://github.com/org/kit/',

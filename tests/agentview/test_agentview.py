@@ -110,6 +110,12 @@ class RoleFile(Base):
         self.assertIn('the host loads: %s' % path, brief)
         self.assertEqual(len(brief), 2)
 
+    def test_the_render_hint_names_the_platforms_interpreter(self):
+        for name, word in (('linux', 'python3'), ('windows', 'python')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertIn('then: %s tools/render_content.py --write)' % word,
+                              self.text(self.view('worker', brief=True), 'Role file'))
+
     def test_a_renderer_that_writes_no_file_there_says_so(self):
         class Off(type(RENDERER)):
             def render(self, c):
@@ -149,6 +155,22 @@ class Start(Base):
     def test_the_header_is_kitlib_host_header(self):
         self.assertIn(agentview.block(header.text(KIT)), self.text(self.view('worker'), 'Kit header'))
         self.assertNotIn(header.text(KIT), self.text(self.view('worker', brief=True), 'Kit header'))
+
+    def test_the_header_and_the_start_text_are_the_repos_with_its_group_rules(self):
+        # kit_header and start pass the same cwd, so the group block is shown once, in the header
+        repo = os.path.abspath(self.repo)
+
+        def groups(kit, cwd, user=None):
+            return 'Group rules (g):\nfor %s' % cwd if cwd else ''
+
+        def start_text(event, kit, payload, environ, part=None):     # as a host's adapter does
+            return header.text(kit, cwd=payload['cwd']) + '\nchecks'
+        with mock.patch.object(header, 'group_text', side_effect=groups):
+            got = self.view('coordinator', start_text=start_text)
+            shown = header.text(KIT, cwd=repo)
+        self.assertTrue(shown.endswith('\nGroup rules (g):\nfor %s' % repo), shown)
+        self.assertIn(agentview.block(shown), self.text(got, 'Kit header'))
+        self.assertEqual(self.section(got, 'At start').lines, [agentview.block('checks')])
 
     def test_the_start_text_past_the_header_for_a_session_marked_with_the_role(self):
         got = self.view('coordinator', environ={'OTHER': '1'})
