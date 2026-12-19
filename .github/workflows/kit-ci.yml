@@ -1,0 +1,45 @@
+name: kit-ci
+on:
+  push:
+    branches: ['kit/**', 'main']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kit-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  linux:
+    runs-on: [self-hosted, Linux, kit-ci]
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: python3.14
+      GIT_AUTHOR_NAME: kit-ci
+      GIT_AUTHOR_EMAIL: kit-ci@example.invalid
+      GIT_COMMITTER_NAME: kit-ci
+      GIT_COMMITTER_EMAIL: kit-ci@example.invalid
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: ratchet
+        run: $PY tools/ci_ratchet.py -C .
+      - name: containment
+        if: always()
+        run: $PY -c "from kitlib.platform.linux import contain; print(contain.probe().text)"
+      - name: leftovers
+        if: always()
+        run: |
+          pick='import getpass, sys; from kitlib.tooldeps import linuxvm; print(linuxvm.leftovers_remote(getpass.getuser())[int(sys.argv[1])])'
+          units_cmd=$("$PY" -c "$pick" 0) || { echo "leftovers: the listing could not be read"; exit 1; }
+          procs_cmd=$("$PY" -c "$pick" 1) || { echo "leftovers: the listing could not be read"; exit 1; }
+          units=$(bash -c "$units_cmd") || { echo "leftovers: systemctl --user failed (no user bus?)"; exit 1; }
+          rc=0
+          procs=$(bash -c "$procs_cmd") || rc=$?
+          [ "$rc" -le 1 ] || { echo "leftovers: pgrep exited $rc"; exit 1; }
+          left=$(printf '%s\n%s\n' "$units" "$procs" | grep -v '^[[:space:]]*$' || true)
+          [ -z "$left" ] || { printf '%s\n' "$left" | sed 's/^/LEFT BEHIND: /'; exit 1; }
+          echo "leftovers: none"
