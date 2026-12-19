@@ -89,20 +89,20 @@ shown.
 
 ### Specialty skills
 
-A task specialty is a skill a generic agent loads because its brief names it. The agent type sets model, effort and permissions; the skill sets know-how. That adds specialties without adding agent types. The skills are `content/skills/specialty-<name>/SKILL.md` (a creative one in the creative pack's `content/packs/creative/skills/`), with long material in companion files; the `specialty-` prefix keeps them apart from a coordinator skill such as `branch-review` and from a retired type name.
+A task specialty is a skill a generic agent loads because its brief names it. The agent type sets model, effort and permissions; the skill sets know-how. That adds specialties without adding agent types. The skills are `content/skills/specialty-<name>/SKILL.md` (a creative one in the pm-kit-creative repo's `content/packs/creative/skills/`), with long material in companion files; the `specialty-` prefix keeps them apart from a coordinator skill such as `branch-review` and from a retired type name.
 
 | skill | brief names | keeps from the role it replaced |
 |---|---|---|
-| specialty-3d-assets | senior-worker | the script is the asset, budgets, contact sheet, options first; props here, characters and rigs in specialty-rigging |
+| specialty-3d-assets | senior-worker | the script is the asset, budgets, contact sheet, concepts first; props here, characters and rigs in specialty-rigging |
 | specialty-rigging | senior-worker | a scripted rig to the repo's body contract, weight and bend checks, a contact sheet, skins on one shared rig |
 | specialty-tech-art | senior-worker | art that is code, checked by rendering, an art-direction stop |
 | specialty-sound | worker; senior-worker for design | measured clips, ends in a question for the owner |
-| specialty-art-critique | analyst, strong tier, high effort | a rubric of 0-4 axes, the top 3 gaps, PASS or ITERATE, read-only |
+| specialty-art-critique | analyst, strong tier, high effort | judged by eye from images only, a worst-first list, PASS or ITERATE, read-only |
 | specialty-review | analyst | brief, diff range and logs, the report format |
 | specialty-research | analyst | concepts with evidence, the hand-off to a spec |
 | specialty-docs | docs-writer | records: transcribe, never decide; spec: findings first, defaults labelled, inferences marked |
 
-Each SKILL.md opens with a "Dispatch" line: the minimum worker tier (never weak-worker for creative work) and the profile sections it reads (the creative skills read **Art** or **Audio**, and **Shared resources**). The creative brief block and options-first live in `coordinator-dispatch/creative.md`. The coordinator's dispatch skill matches a task to a specialty, and the brief names it and the worker tier.
+Each SKILL.md opens with a "Dispatch" line: the minimum worker tier (never weak-worker for creative work) and the profile sections it reads (the creative skills read **Art** or **Audio**, and **Shared resources**). The creative brief block and concepts-first live in the pack's `specialty-tech-art/creative.md` (the pm-kit-creative repo); `coordinator-dispatch/creative.md` points to them. The coordinator's dispatch skill matches a task to a specialty, and the brief names it and the worker tier.
 
 - **The read type** is `analyst` (reviewer and researcher in one): mode `read`, sandbox `read-only`, light tier, effort high; the "Reviewer model" rule in the roster raises it per dispatch. Its capabilities are the union of both old types, `bash` and web tools included. It returns its report as text, with a file in its scratch folder for long notes, and has no `writes`. Review must stay on a read type: `kitlib/landing/verdicts.py` `is_author` compares reviewer and author agent types as free text, so a worker type reviewing a worker's branch would match.
 - **The docs type** is `docs-writer`: mode `write`, group `docs`, sandbox `workspace-write`, standard tier, effort medium; a spec is raised by model. "Docs only" is prose, not a guard rule.
