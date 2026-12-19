@@ -38,7 +38,7 @@ Rules:
 - Review (analyst): tool `review_pack` first (CLI fallback: `python <kit>/tools/review_pack.py -C <repo> <branch>`), + approved design.
 - Docs-writer: keyword lines `ID | status | area | keywords | ref`, max 300 chars (`specialty-docs` `doc-writing.md`, "Findings and doc edits").
 - Owner-approved change: author asks from worktree (skill hub-ops, step 5), files at approval's base; hub commits on approval, author never.
-- Specialty (`specialty-*` in `<kit>/content/skills/`; the creative ones in `<kit>/content/packs/creative/skills/`): "Load skill `<name>` first"; role >= its `Dispatch:` minimum. Creative: `creative.md` beside this file, first.
+- Specialty (`specialty-*` in `<kit>/content/skills/`; the creative ones in the pm-kit-creative repo's `content/packs/creative/skills/`): "Load skill `<name>` first"; role >= its `Dispatch:` minimum. Creative: `creative.md` beside this file, first.
 
 ## Which role, which tier
 

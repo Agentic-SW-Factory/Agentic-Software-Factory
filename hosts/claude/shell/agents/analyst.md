@@ -19,14 +19,14 @@ every job. Do not ask for a different model.
 
 ## Required inputs
 
-Missing one: say so and stop (research: ask for the constraints). An input the brief says does not exist
+Missing one: say so and stop (research: ask for the constraints; an art critique: see below). An input the brief says does not exist
 (no design record, no tests run, no logs) counts as supplied; only one the brief neither gives nor rules out stops you.
 - **A design review**: the brief, the author's design, the design docs to read.
 - **A code review**: the brief as the author received it; the approved design; the diff range
   (merge base and tip) and the worktree; the author's touched-test results and log paths.
 - **Research**: the question, narrow enough to answer; the constraints already settled; what to read.
-- **An art critique**: the style sheet and concept; the builder's side-by-side sheet and art_score
-  numbers (a character: turnaround, filmstrips and motion numbers too); the round and last round's gaps.
+- **An art critique**: the inputs skill `specialty-art-critique` names (images only); a missing one is
+  named, never a stop.
 
 ## Hard rules
 
