@@ -25,8 +25,9 @@ SLACK_PERCENT = 5
 # pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
 # (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy);
 # lowered by 71 as python's command line came to one reader (commands.py_program) and the other six went; raised for
-# pack repos (plugin_packs): jail.pack_tops and pack_top, kit-git's and worktree_new's pack arms, write_jail's tool_checkout
-TOTAL_CEILING = 18904
+# pack repos (plugin_packs): jail.pack_tops and pack_top, kit-git's and worktree_new's pack arms, write_jail's tool_checkout;
+# raised for Linux paths: a PowerShell word's `\` a separator (ps_path_text), a .NET `/...` path placed, .NET's `\` a name
+TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
@@ -58,13 +59,13 @@ CEILINGS = {
     'rules_gitjail.py': 335,  # git that changes a checkout reaches a pack worktree (sibling with packs)
     'rules_gitread.py': 504,
     'rules_gitref.py': 1310,
-    'rules_net.py': 429,
+    'rules_net.py': 431,      # net_placed: a .NET `/...` path on Linux
     'rules_owner.py': 733,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
     'rules_push.py': 412,     # the interpreter word of a hint (kitroot.python())
     'rules_run.py': 799,
     'rules_tools.py': 609,    # py_program moved to commands.py
-    'rules_write.py': 890,    # _write_from passes tool_checkout for a kit tool's -C; find -exec keeps the default
-    'shell.py': 1311,          # ps_dot_split and the smart quote flags (PowerShell reads them as quotes)
+    'rules_write.py': 892,    # tool_checkout for a kit tool's -C; write_place reads a .NET word with no shell; into_folder's shell
+    'shell.py': 1320,          # ps_dot_split, the smart quote flags; ps_path_text: a PowerShell word's `\` on Linux
 }
 
 

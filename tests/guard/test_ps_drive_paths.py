@@ -904,6 +904,9 @@ class ResolvePath(unittest.TestCase):
                 # a drive and a colon on Windows; on Linux a name in the location
                 self.assertEqual(sh.resolve_path('C::x', self.CWD, shell), None if WINDOWS else self.in_cwd('C::x'))
                 self.assertEqual(sh.resolve_path(self.ABS, self.CWD, shell), self.ABS)
+                # a folder on Windows; on Linux one name, `\` and all
+                self.assertEqual(sh.resolve_path('sub\\x', self.CWD, shell),
+                                 self.in_cwd('sub', 'x') if WINDOWS else self.in_cwd('sub\\x'))
 
     def test_powershell(self):
         cases = {
@@ -931,6 +934,11 @@ class ResolvePath(unittest.TestCase):
             '\\Microsoft.PowerShell.Core\\FileSystem::' + self.ABS: self.ABS,
             '\\FileSystem::x.txt': self.in_cwd('x.txt'),
             '\\Registry::HKCU\\x': None,
+            # PowerShell's `\` separates folders on Linux too
+            'sub\\x.txt': self.in_cwd('sub', 'x.txt'),
+            '..\\x.txt': os.sep.join((os.path.dirname(self.CWD), 'x.txt')),
+            '.\\a:b': self.in_cwd('a:b'),
+            'FileSystem::' + self.ABS.replace('/', '\\'): self.ABS,
         }
         for text, want in cases.items():
             with self.subTest(text):
