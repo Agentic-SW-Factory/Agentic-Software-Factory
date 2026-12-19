@@ -216,7 +216,7 @@ from .apisched import (  # noqa: F401 - re-exported: callers and tests read thes
 from .apisettings import (  # noqa: F401 - re-exported: callers and tests read these off api
     SETTINGS, crossover_mode, settings_list, settings_set)
 from .apicoords import (  # noqa: F401 - re-exported: callers and tests read these off api
-    machine_processes, machine_accounts, coordinators_list, coordinators_start, coordinators_plain, PLAIN_ROLE)
+    machine_processes, machine_accounts, coordinators_list, coordinators_start, coordinators_plain)
 from .apitodos import (  # noqa: F401 - re-exported: callers and tests read these off api
     todos_list, todo_steps, todos_add, _ASKS_REPORT,
     TODO_ASKS_REPORT, _asks_report, TODO_NOTE_MAX, _NOTE_CONTROL, _todo_note, todos_done, todos_ack,
@@ -1332,7 +1332,7 @@ ROUTES = (
     _r('POST', '/settings', OWNER, settings_set),
     _r('GET', '/coordinators', ANY, coordinators_list),
     _r('POST', '/coordinators/start', OWNER, coordinators_start),
-    _r('POST', '/coordinators/plain', PLAIN_ROLE, coordinators_plain),
+    _r('POST', '/coordinators/plain', OWNER, coordinators_plain),
     _r('GET', '/demo/reviewers', OWNER, demo_reviewers_list),
     _r('POST', '/demo/reviewers', OWNER, demo_reviewers_add),
     _r('POST', '/demo/reviewers/{id}/projects', OWNER, demo_reviewers_projects),

@@ -184,7 +184,7 @@ PS_VALUE = ('executionpolicy', 'windowstyle', 'version', 'workingdirectory', 'wd
 PYTHON = re.compile(r'python[0-9.]*w?|py|pyw')
 SHELLS_C = {'bash', 'sh', 'zsh', 'dash'}
 E5_OPTIONS = ('--no-agent', '--prompt', '--force', '--replace', '--pid')
-E5_WORDS = {'install-autostart', 'homes'}
+E5_WORDS = {'install-autostart', 'homes', 'plain'}
 
 
 def _base(n):

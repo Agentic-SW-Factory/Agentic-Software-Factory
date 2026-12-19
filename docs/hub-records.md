@@ -240,8 +240,8 @@ sessions.json entry.
 
 `POST /api/v1/coordinators/plain` takes {account}, one of the launcher's accounts (never `auto`), and
 queues `launch.py plain --account <N>` on the same job (docs/launcher.md "Plain"); it answers {queued:
-true, account}. Its role is `lock-write` (`apicoords.PLAIN_ROLE`): the owner on this machine, and
-through the tunnel only the Access-verified owner. An account not listed is `invalid`, field
+true, account}. Its role is `owner`, as coordinators/start's: the owner on this machine or through
+the tunnel. An account not listed is `invalid`, field
 `account`; no restart job is `unavailable`. GET coordinators gives its state as `plain_queued` and
 `plain_last` ({account, at, code, lines}, lines cut as `last_start`'s), and each `accounts` row
 `plain_trusted`: signed in, and that account trusts the plain folder (`apicoords.machine_accounts`).

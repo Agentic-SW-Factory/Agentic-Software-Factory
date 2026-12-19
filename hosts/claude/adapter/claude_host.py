@@ -277,3 +277,35 @@ def trusted_of(data, folder):
         if up == at:
             return False
         at = up
+
+
+TRUST_FLAG = "hasTrustDialogAccepted"
+
+
+def with_trust(data, folder):
+    """A copy of an account's parsed .claude.json with `folder`'s own `projects` entry trusted
+    (TRUST_FLAG true), every other key and field as read; None when that entry already is. The
+    entry is an existing key for the folder, kept as spelled (compared as normcase(normpath): `\\`
+    and `/` alike on Windows), else abspath(folder) with '/' for the separator, the form Claude
+    writes from its working folder (not realpath, which can turn a subst drive or junction into a
+    spelling Claude does not look up). A missing `projects` is made holding that one entry.
+    ValueError when the data, `projects` or the entry is not an object (docs/machine-setup.md
+    "Plain-session trust")."""
+    if not isinstance(data, dict):
+        raise ValueError("the file is not a JSON object")
+    projects = data.get("projects", {})
+    if not isinstance(projects, dict):
+        raise ValueError("its projects is not an object")
+    want = os.path.abspath(folder)
+    same = [k for k in projects if isinstance(k, str) and k
+            and os.path.normcase(os.path.normpath(k)) == os.path.normcase(want)]
+    key = same[0] if same else want.replace(os.sep, "/")
+    entry = projects.get(key, {})
+    if not isinstance(entry, dict):
+        raise ValueError('its projects["%s"] is not an object' % key)
+    if entry.get(TRUST_FLAG) is True:
+        return None
+    new = dict(data)
+    new["projects"] = dict(projects)
+    new["projects"][key] = dict(entry, **{TRUST_FLAG: True})
+    return new

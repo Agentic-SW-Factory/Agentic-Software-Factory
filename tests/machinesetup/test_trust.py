@@ -109,7 +109,7 @@ class Survey(Base):
         self.assertFalse(os.path.exists(os.path.join(default, '.claude.json')))
 
     def test_a_file_rewritten_after_the_survey_gets_the_key_on_its_new_content(self):
-        plan = trust.survey(trust.TrustContext('1', KIT, self.h.root), apply=True)
+        plan = trust.survey(trust.TrustContext('1', KIT, self.h.root))
         self.write(self.cfg, dict(self.old, numStartups=5))
         change, = plan.changes
         change.do()

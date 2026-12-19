@@ -28,8 +28,8 @@ a repo not listed, or one with
 a `problem`, `invalid` field repo; an account not listed `invalid` field account; no restart job on
 this hub `unavailable`.
 
-POST coordinators/plain (PLAIN_ROLE: the owner on this machine, and through the tunnel only the
-owner logged in through Access, as a lock write) takes {account}, one of launcher.accounts (never
+POST coordinators/plain (OWNER, as coordinators/start: the owner on this machine or through the
+tunnel) takes {account}, one of launcher.accounts (never
 `auto`: a plain session needs an account that trusts its folder). It queues `launch.py plain
 --account N` on the same job (Api.plain_start: kitlib.hubjobs.coord_restart "Owner starts") and
 answers {queued: true, account}. Refused: an account not listed `invalid` field account; no job
@@ -47,15 +47,12 @@ from kitlib.proc import listing
 
 from kitlib.launcher.settings import LaunchError
 
-from .apibase import LOCK_WRITE, _fields, _invalid
+from .apibase import _fields, _invalid
 from .apifindings import _unpathed
 from .store import HubError
 
 PROC_TIMEOUT_S = 15             # the process listing, as the hub's restart job lists it
 AUTO = 'auto'
-# who may start a plain session: the owner here, and the strong owner through the tunnel (owner question
-# on the tunnel role; OWNER would open it to any owner the tunnel lets in)
-PLAIN_ROLE = LOCK_WRITE
 
 
 def machine_processes():
@@ -83,8 +80,7 @@ def machine_accounts(home=None):
 
 
 def _trusts(s, n, folder):
-    launch = A.launch_dir(s, n)
-    return A.folder_trusted(None if s.is_default(launch) else launch, folder, s.home)
+    return A.folder_trusted(A.launch_dir(s, n), folder, s.home)
 
 
 def _repos(api):

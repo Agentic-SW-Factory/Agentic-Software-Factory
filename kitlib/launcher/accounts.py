@@ -178,17 +178,32 @@ def org_signed_in(folder):
 
 def folder_trusted(config_dir, folder, home=None):
     """True when the account whose config folder is `config_dir` trusts `folder`, so a session
-    opened there shows no trust prompt (docs/launcher.md "Start"). The host's TRUST_FILE is read
-    from the home for the default folder (config_dir None or is_default), else from config_dir, by
-    the host's trusted_of; a host with neither shows no prompt (True). A file that cannot be read,
-    or one with no matching entry: False."""
+    opened there shows no trust prompt (docs/launcher.md "Start"). The file trust_file names is
+    read by the host's trusted_of; a host with neither shows no prompt (True). A file that cannot
+    be read, or one with no matching entry: False."""
+    path = trust_file(config_dir, home)
+    return True if path is None else bool(_host_reads().trusted_of(_read(path), folder))
+
+
+def trust_file(config_dir, home=None):
+    """The file that says which folders the account of config folder `config_dir` trusts: the
+    host's TRUST_FILE in the home for the default folder (config_dir None or is_default), else in
+    config_dir; None for a host that reads no trust (no TRUST_FILE or no trusted_of). The one file
+    folder_trusted reads and machine_setup.py --plain-trust writes."""
     host = _host_reads()
-    reads, name = getattr(host, 'trusted_of', None), getattr(host, 'TRUST_FILE', None)
-    if reads is None or not name:
-        return True
+    name = getattr(host, 'TRUST_FILE', None)
+    if getattr(host, 'trusted_of', None) is None or not name:
+        return None
     home = home or kuser.home_dir()
     where = home if config_dir is None or is_default(config_dir, home) else config_dir
-    return bool(reads(_read(os.path.join(where, name)), folder))
+    return os.path.join(where, name)
+
+
+def with_trust(data, folder):
+    """The host's with_trust: a copy of a parsed trust file with `folder` trusted, or None when it
+    is already, or for a host with none (docs/machine-setup.md "Plain-session trust")."""
+    edit = getattr(_host_reads(), 'with_trust', None)
+    return None if edit is None else edit(data, folder)
 
 
 def account_signed_in(settings, n):

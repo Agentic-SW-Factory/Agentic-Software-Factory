@@ -77,7 +77,10 @@ PLAIN_PROMPT = ("You are %s, a plain session the owner started from the Action H
 TRUST_REFUSED = ("%(label)s does not trust %(folder)s: the session would wait on its trust prompt in a "
                  "minimized window and never reach Remote Control. Trust it once by hand: under that account "
                  "(config folder %(config)s), start a session in %(folder)s and accept the prompt. "
-                 "Nothing was started.")
+                 "%(hint)sNothing was started.")
+# check_trusted's hint for the plain folder: the one folder the kit can write the trust of
+PLAIN_TRUST = ("Or, with no session open on account %(n)s, have the kit write it once: %(cmd)s "
+               "(a dry run; add --apply). ")
 NOTES_DEFAULT = None             # --notes-path left out: consultant_notes_path
 OLD_NOTES = os.path.join('docs', 'ops', 'consultant-notes.local.md')   # the default before; copied, never deleted
 DIGEST = os.path.join('docs', 'conventions-digest.md')
@@ -131,10 +134,19 @@ def consultant_repo(folder):
     return rulebook.normal(folder)
 
 
+def _tool_line(tool, args):
+    return '%s "%s" %s' % (kitroot.python(), os.path.join(kitroot.root(), 'tools', tool), ' '.join(args))
+
+
 def cli(*args):
     """A launch.py command line for the owner or a coordinator to run."""
-    kit = kitroot.root()
-    return '%s "%s" %s' % (kitroot.python(), os.path.join(kit, 'tools', 'launch.py'), ' '.join(args))
+    return _tool_line('launch.py', args)
+
+
+def plain_trust_cmd(account):
+    """The owner's one-off write of the plain folder's trust on `account`, as a dry run:
+    machine_setup.py --plain-trust N (docs/machine-setup.md "Plain-session trust")."""
+    return _tool_line('machine_setup.py', ('--plain-trust', str(account)))
 
 
 def stop_cmd(name, successor=None, pid=None):
@@ -716,12 +728,13 @@ class Untrusted(LaunchError):
     short = ''
 
 
-def check_trusted(settings, config_dir, folder, label):
+def check_trusted(settings, config_dir, folder, label, hint=''):
     """A LaunchError unless the account (config folder `config_dir`, None for the default) trusts
     `folder` (accounts.folder_trusted): otherwise Claude waits on its trust prompt in a minimized
-    window and never reaches Remote Control. A --what-if is refused the same way."""
+    window and never reaches Remote Control. A --what-if is refused the same way. `hint`: a
+    sentence the refusal adds before its last."""
     if not A.folder_trusted(config_dir, folder, settings.home):
-        e = Untrusted(TRUST_REFUSED % dict(label=label, folder=folder,
+        e = Untrusted(TRUST_REFUSED % dict(label=label, folder=folder, hint=hint,
                                              config=config_dir or settings.default_folder()))
         e.short = '%s does not trust %s' % (label, folder)
         raise e
@@ -743,7 +756,8 @@ def plain(settings, host, account, plan=False):
     launch = A.launch_dir(settings, account)
     A.check_headroom(settings, account, host.now(), False, out)
     label = 'account %s' % account
-    check_trusted(settings, None if settings.is_default(launch) else launch, folder, label)
+    check_trusted(settings, launch, folder, label,
+                  hint=PLAIN_TRUST % dict(n=account, cmd=plain_trust_cmd(account)))
     name = 'plain-%s-a%s' % (host.now().strftime('%y%m%d-%H%M%S'), account)
     _refuse_live(host, name, 'wait a second and start again.')
     sub = os.path.join(folder, name)

@@ -235,7 +235,7 @@
     catch (e) { sets.said.set(id, "Not started: " + ((e && e.message) || "no reason given")); }
     await readSettings();
   }
-  // POST /coordinators/plain (the owner's; through the tunnel the Access-verified owner's) queues a plain session
+  // POST /coordinators/plain (the owner's, here or through the tunnel, as coordinators/start) queues a plain session
   // in the kit's plain folder on one account; GET /coordinators gives plain_queued, plain_last and each
   // account's plain_trusted (docs/hub-records.md "Coordinators")
   async function startPlain(account){
@@ -296,19 +296,15 @@
     const plainer = () => {
       if (!sets.coords) return null;
       const ok = accounts.filter(a => a.signed_in && a.plain_trusted), last = c.plain_last;
-      // its route is a lock write (apicoords.PLAIN_ROLE): gated as the Schedule's controls are, on the lock view's `writes`
-      const w = mach.writes || {}, may = !!mach.view && w.lock === true;
-      const pick = el("select", {id: "set-plain-account", "aria-label": "Account to start a plain session on", disabled: !ready || !ok.length || !may,
+      const pick = el("select", {id: "set-plain-account", "aria-label": "Account to start a plain session on", disabled: !ready || !ok.length,
         onchange: e => { sets.plainPick = e.target.value; }},
         ...accounts.map(a => el("option", {value: String(a.n), text: "account " + a.n + plainWhy(a), disabled: !(a.signed_in && a.plain_trusted)})));
       if (ok.length) pick.value = ok.some(a => String(a.n) === sets.plainPick) ? sets.plainPick : String(ok[0].n);
       return el("div", {class: "setrow", id: "set-plain"},
-        el("p", {class: "sch-line", text: "A fresh session with no repository, reachable by Remote Control. An account shows as not trusted until you open claude once in <agent temp>/plain-session under that account and accept the prompt."}),
+        el("p", {class: "sch-line", text: "A fresh session with no repository, reachable by Remote Control. An account shows as not trusted until you open claude once in <agent temp>/plain-session under that account and accept the prompt, or run machine_setup.py --plain-trust N on this machine (a dry run; add --apply)."}),
         el("div", {class: "act"}, pick,
           el("button", {type: "button", id: "set-plain-start", text: c.plain_queued ? "Queued" : "Start",
-            title: may ? null : (w.why || "this login may not start a plain session"),
-            disabled: !ready || !ok.length || !may || !!c.plain_queued, onclick: () => startPlain(pick.value)})),
-        may ? null : el("p", {class: "status", id: "set-plain-closed", role: "status", text: "Read only: " + (w.why || (mach.view ? "this login may not start a plain session." : "waiting for the machine lock's answer on what this login may do."))}),
+            disabled: !ready || !ok.length || !!c.plain_queued, onclick: () => startPlain(pick.value)})),
         last ? el("p", {class: "sch-line", id: "set-plain-last", text: "Last plain start: account " + last.account + ", " + (last.code === 0 ? "started" : "failed: " + ((last.lines || []).slice(-1)[0] || "exit " + last.code))}) : null,
         setSaid("plain"));
     };
