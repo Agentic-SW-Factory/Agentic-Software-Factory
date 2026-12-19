@@ -101,7 +101,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
 | `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`, `machinesetup`; `hubjobs` uses `hubsite`, `pmwatch`, `machinesetup` | hub |
-| `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation, the kit's own tools (the `kit` read server). | - | hub, lock, extras, kitmcp |
+| `hubmcp`, `lockmcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, the kit's own tools (the `kit` read server). The creative pack's Blender and ComfyUI servers are in the pack's repository (docs/content.md "Packs"). | - | hub, lock, kitmcp |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.
 
@@ -112,7 +112,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `mcp` | The MCP server entry scripts: hub, lock, Blender, the kit's own servers. | - | hub, lock, extras, kitmcp |
 | `githooks-dir` | The top-level `githooks/` folder: the pre-push and pre-commit hooks. | - | content |
 | `hosts` | `hosts/<name>/`: one adapter and one shell per AI host. | - | host |
-| `opt-agenttemp`, `opt-bridge`, `opt-comfy`, `opt-loadnode`, `opt-procwatch`, `opt-usage` | The `optional/<name>` programs, installed on demand; the core never imports one. | - | extras |
+| `opt-agenttemp`, `opt-bridge`, `opt-loadnode`, `opt-procwatch`, `opt-usage` | The `optional/<name>` programs, installed on demand; the core never imports one (`optional/comfy` is the creative pack's). | - | extras |
 
 `reserve_ui.pyw` is an entry point too; the map holds it in `(root)`. The complete lists: `python <kit>/tools/codemap.py` and `python <kit>/tools/doc_index.py --tools`.
 
