@@ -20,6 +20,7 @@ No architecture review after build: code review checks approved design.
 1. Brief, approved design, exact diff range, touched-test results, log paths; `python <kit>/tools/review_pack.py -C <worktree> <branch>` (tool `review_pack` first; CLI fallback).
 2. Scope, yourself: `git diff --stat <merge-base>..<branch>` vs brief. File outside: finding, unless report names fold-in (skill builder, design rule 7).
 3. Who reviews, every risk and size: fresh analyst, skill `specialty-review`, code review, never author, "Reviewer model" tier, after `python <kit>/tools/land.py -C <main checkout> <branch> --check-strict` (read-only; `STRICT`: strong-tier reviewer, lone landing). `verdict.py add` refuses your own id or the coordinator type as reviewer.
+3a. Look check, only where the art critic is available (`packs.creative`) and the brief's REFERENCES line names an image path (creative.md): dispatch the art critic (roster.md "Art critic") on the renders the author's report names and the reference; put its list and verdict in the code reviewer's brief (PASS: `look PASS`, ITERATE: `look FAIL`; specialty-review "Report").
 4. Look for: specialty-review "Code review", steps 4-7: Done-when MET/UNMET, defects, thin clean tests, copies, over-building.
 5. Known-flake-list flake (`--find flakes`): one rerun; other failures real.
 6. Findings to author, same agent: numbered, file, symbol, BLOCKING/FIX-HERE/NOTE. Author fixes, re-runs touched tests; re-review fix only. After verdict: author's one gate on reviewed tip; later changes, gate fixes included, reviewed before landing.
