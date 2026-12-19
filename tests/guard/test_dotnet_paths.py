@@ -39,8 +39,8 @@ class Base(unittest.TestCase):
 
     def backslash_named(self, d, rule):
         """A .NET `<wt>\\x` is the worktree's file on Windows; on Linux its `\\` is a name's character,
-        so the file `wt\\x` in the main checkout's worktrees folder, refused under `rule`: write-jail
-        for a jailed worktree session, main-checkout from the main checkout."""
+        so the file `wt\\x` in the main checkout's worktrees folder, refused under `rule`: main-checkout
+        for an agent session, write-jail for a main role that may edit the main checkout."""
         return self.allowed(d) if WINDOWS else self.denied(d, rule)
 
 
@@ -100,7 +100,7 @@ class Absolute(Base):
     def test_into_the_worktree(self):
         self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')"))
         self.allowed(self.run_ps("[IO.File]::WriteAllText(\"{wt}/x.txt\", 'y')"))
-        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"), 'write-jail')
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"), 'main-checkout')
 
     def test_net_literal_worktree_path_from_main_cwd_passes(self):
         for text in ("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')", "[IO.Directory]::CreateDirectory('{wt}{sep}d')",
@@ -129,7 +129,7 @@ class Absolute(Base):
 
     def test_replace_with_no_backup(self):
         self.allowed(self.run_ps("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', $null)"))
-        self.backslash_named(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"), 'write-jail')
+        self.backslash_named(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"), 'main-checkout')
 
 
 class Reads(Base):
@@ -192,7 +192,7 @@ class MoreWriters(Base):
                 self.allowed(self.run_ps(text, sub=False))
                 self.allowed(self.run_ps(text.replace("'x.txt'", "'{wt}{sep}x.txt'").replace("'b.txt'", "'{wt}{sep}b.txt'")))
         # Move writes its source too
-        self.backslash_named(self.run_ps(r"[IO.File]::Move('{wt}\a.txt', '{wt}\b.txt')"), 'write-jail')
+        self.backslash_named(self.run_ps(r"[IO.File]::Move('{wt}\a.txt', '{wt}\b.txt')"), 'main-checkout')
 
     def test_from_the_main_checkout(self):
         for text in self.TEXTS:
