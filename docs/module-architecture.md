@@ -40,6 +40,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | modulemap | services | `lock`, `records` | `kitlib/modulemap` | The module map |
 | ownerfiles | services | `hubvalidate`, `hubclient`, `modulemap` | `kitlib/ownerfiles` | Owner-only paths |
 | pieces | services | - | `kitlib/pieces` | The repo checks, one each |
+| pinnedfeed | services | - | `kitlib/pinnedfeed` | A sha256-pinned feed folder checked before a reader uses its files |
 | pluginsource | services | `launcher` | `kitlib/pluginsource` | The kit's export of pushed main |
 | pytests | services | - | `kitlib/pytests` | The test tools |
 | records | services | - | `kitlib/records` | A repository's records outside its checkouts |
@@ -180,6 +181,7 @@ None: no module is open to every other.
 | coordinatorstart | launcher | build | apps uses services |
 | coordinatorstart | ledger | build | apps uses services |
 | coordinatorstart | machinesetup | build | same layer (apps): coordinatorstart's row names machinesetup |
+| coordinatorstart | ownerfiles | build | apps uses services |
 | coordinatorstart | pluginsource | build | apps uses services |
 | coordinatorstart | proc | build | apps uses base |
 | coordinatorstart | records | build | apps uses services |
@@ -259,6 +261,7 @@ None: no module is open to every other.
 | hookrun | config | build | guard uses facts |
 | hookrun | guard | build | same layer (guard): hookrun's row names guard |
 | hookrun | host | build | guard uses facts |
+| hookrun | ownerfiles | build | guard uses services |
 | hookrun | platform | build | guard uses base |
 | hookrun | pluginsource | build | guard uses services |
 | host | platform | build | facts uses base |
@@ -391,6 +394,7 @@ None: no module is open to every other.
 | landing | git | build | work uses facts |
 | landing | host | build | work uses facts |
 | landing | hubclient | build | work uses services |
+| landing | kitlib-root | build | work uses base |
 | landing | loadnode | build | same layer (work): landing's row names loadnode |
 | landing | lock | build | work uses services |
 | landing | modulemap | build | work uses services |
@@ -506,6 +510,7 @@ None: no module is open to every other.
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
 | ownerfiles | modulemap | build | same layer (services): ownerfiles's row names modulemap |
 | pieces | config | build | services uses facts |
+| pinnedfeed | fs | build | services uses base |
 | pluginsource | content | build | services uses facts |
 | pluginsource | config | build | services uses facts |
 | pluginsource | fs | build | services uses base |
@@ -641,6 +646,7 @@ None: no module is open to every other.
 | tools | modulemap | build | entry uses services |
 | tools | ownerfiles | build | entry uses services |
 | tools | pieces | build | entry uses services |
+| tools | pinnedfeed | build | entry uses services |
 | tools | platform | build | entry uses base |
 | tools | pluginsource | build | entry uses services |
 | tools | pmdata | build | entry uses apps |

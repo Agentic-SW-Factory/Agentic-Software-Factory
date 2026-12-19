@@ -2,7 +2,7 @@
 forms in the main checkout, git that writes a checkout outside the session's own (git_jail), where a
 git line runs (git_place: a cd before it may have failed), and the text of a git line a refusal quotes."""
 import os
-from kitlib import config as kconfig
+from kitlib import config as kconfig, kitroot
 from kitlib.git import repo
 
 from . import cdtrack
@@ -106,7 +106,7 @@ def lander_refusal(ctx, cmd, gc, rule, role, why):
     cfg = ctx.config(gc.dir)
     if cfg is None or why == LANDER_NO_ROLE:
         forms = 'the landing forms'
-        instead, end = 'python -m json.tool %s' % quote(kit), 'Ask the coordinator to take it to the owner. To read the file:'
+        instead, end = '%s -m json.tool %s' % (kitroot.python(), quote(kit)), 'Ask the coordinator to take it to the owner. To read the file:'
     else:
         remote, main = cfg.remote, cfg.main_branch
         forms = 'git fetch %s, git fetch %s %s or git merge --ff-only %s/%s' % (remote, remote, main, remote, main)
@@ -183,7 +183,9 @@ def git_jail(event, ctx, cmd, inv, cwd, role):
     if d:
         return d
     verdict, root = jail.judge(gc.dir, rs)
-    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, gc.dir, cwd) or in_dropped(gc.dir, dropped, dev))):
+    # the checkout it changes: a pack repository's worktree too (a path git makes stays group-only, above)
+    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, gc.dir, cwd, packs=True) or
+                                                        in_dropped(gc.dir, dropped, dev))):
         return dev_drive_bound(event, ctx, cwd, rs, dev, gc.dir, role, changes)
     if why is not None:
         return lander_refusal(ctx, cmd, gc, 'write-jail', role, why)

@@ -16,6 +16,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.allowrules import rules
 from kitlib.gate import detached, pin, result
 from kitlib.landing import submit, verdicts
@@ -32,9 +33,6 @@ from tests.platforms import windows_only
 
 LAND_PY = os.path.join(KIT_ROOT, 'tools', 'land.py')
 GATE_PY = os.path.join(KIT_ROOT, 'tools', 'gate.py')
-CARRIER = os.path.join(KIT_ROOT, 'tools', 'no_window.py')
-PYTHONW = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
-CONSOLE_PY = os.path.join(os.path.dirname(sys.executable), 'python.exe')
 
 
 class Detach(object):
@@ -102,9 +100,10 @@ class TheLine(SubmitCase):
         out, detach = self.submit([BRANCH], [tip], expect_main=self.main,
                                   environ={'MACHINE_LOCK_RUN': 'r9', 'KEEP': 'me'})
         self.assertEqual(out.code, G.OK, out.lines)
-        self.assertEqual(out.lines, ['SUBMITTED kit/feature tip %s wait: python %s wait-result '
+        self.assertEqual(out.lines, ['SUBMITTED kit/feature tip %s wait: %s %s wait-result '
                                      'kit/feature --tip %s --kind land -C %s' % (
-                                         tip, os.path.join(r'C:\kit', 'tools', 'gate.py'), tip,
+                                         tip, kitroot.python(),
+                                         os.path.join(r'C:\kit', 'tools', 'gate.py'), tip,
                                          self.main_top())])
         payload, output = out.facts['payload'], out.facts['output']
         rec = self.record(BRANCH)
@@ -120,10 +119,10 @@ class TheLine(SubmitCase):
             self.assertTrue(f.read().startswith('=== landing kit/feature at %s submitted '
                                                 % tip[:10]))
         [(argv, cwd, env)] = detach.calls
-        # pythonw (no console) runs the carrier, which starts the console python with no window
-        self.assertEqual(argv[:5], [PYTHONW, CARRIER, CONSOLE_PY, '-B', LAND_PY])
-        self.assertEqual(argv[5:], ['-C', self.repo.root, '--expect-tip', tip, BRANCH,
-                                    '--submitted', payload])
+        # the detached start's argv (Windows: pythonw runs the carrier, which starts the console
+        # python with no window; Linux: python -B), then the landing's arguments
+        self.assertEqual(argv, detached.command(LAND_PY, ['-C', self.repo.root, '--expect-tip', tip,
+                                                          BRANCH, '--submitted', payload]))
         self.assertEqual(cwd, self.repo.root)
         self.assertNotIn('MACHINE_LOCK_RUN', env)   # never a slot nested in the submitter's run
         # the submitter's ancestry (its role, and whose run the landing's is), as a run booked
@@ -139,12 +138,16 @@ class TheLine(SubmitCase):
         _, t1 = self.branch('one', {'one.py': '1\n'})
         _, t2 = self.branch('two', {'two.py': '2\n'})
         out, _ = self.submit(['kit/one', 'kit/two'], [t1, t2], kit=r'C:\the kit')
-        self.assertEqual(out.lines, ['SUBMITTED kit/one+kit/two tip %s,%s wait: python "%s" '
-                                     'wait-result kit/two --tip %s --kind land -C %s' % (
-                                         t1, t2, os.path.join(r'C:\the kit', 'tools', 'gate.py'),
-                                         t2, self.main_top())])
+        line = ('SUBMITTED kit/one+kit/two tip %s,%s wait: %%s "%s" wait-result kit/two --tip %s '
+                '--kind land -C %s' % (t1, t2, os.path.join(r'C:\the kit', 'tools', 'gate.py'),
+                                       t2, self.main_top()))
+        self.assertEqual(out.lines, [line % kitroot.python()])
         self.assertEqual([self.record(b)['verdict'] for b in ('kit/one', 'kit/two')],
                          ['running', 'running'])
+        for name, word in (('windows', 'python'), ('linux', 'python3')):   # Linux: no `python`
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertEqual(submit.wait_line(['kit/one', 'kit/two'], [t1, t2],
+                                                  self.repo.root, kit=r'C:\the kit'), line % word)
         self.assertIsNone(self.record('kit/one')['base'])   # no --expect-main: none yet
 
     def test_usage_writes_nothing_and_starts_nothing(self):
@@ -495,27 +498,35 @@ class NamedReview(SubmitCase):
 
     def test_the_instead_command_is_one_the_land_permission_rule_allows(self):
         """submit.again_line in the rule's form: forward slashes (the rules deny a backslash),
-        -C first, --submit last; allowed by the rule lines tools/allow_rules.py prints."""
+        -C first, --submit last; allowed by the rule lines tools/allow_rules.py prints. The rules
+        are Windows PowerShell's and spell `python` only, so the rule rows run as Windows; on
+        Linux the line names python3 (kitroot.python), its text checked alone."""
         tip = 'a' * 40
         kit, root = r'Z:\pm-kit\plugin\0123456789ab', 'Y:/repo'
-        line = submit.again_line('land.py', ['-C', root, BRANCH, '--expect-tip', tip],
-                                 ['aad31bc6c5e0a88a3'], kit=kit)
-        self.assertEqual(line, 'python Z:/pm-kit/plugin/0123456789ab/tools/land.py -C Y:/repo '
-                               'kit/feature --expect-tip %s --reviewed-by aad31bc6c5e0a88a3 '
-                               '--submit' % tip)
+        want = ('%s Z:/pm-kit/plugin/0123456789ab/tools/land.py -C Y:/repo kit/feature '
+                '--expect-tip ' + tip + ' --reviewed-by aad31bc6c5e0a88a3 --submit')
+        for name, word in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                line = submit.again_line('land.py', ['-C', root, BRANCH, '--expect-tip', tip],
+                                         ['aad31bc6c5e0a88a3'], kit=kit)
+                self.assertEqual(line, want % word)
         lines = {'allow': rules.allow_lines('Z:/pm-kit/plugin/0123456789ab', root),
                  'deny': rules.deny_lines('Z:/pm-kit/plugin/0123456789ab', root)}
-        self.assertEqual(rules.decide(lines, 'PowerShell', line), 'allow')
-        for extra, said in ((['--expect-main', tip, '--summary', 'one', '--wait', '5',
-                              '--fresh', '--keep-branch'], 'allow'),
-                            (['--summary', 'two words'], 'deny'),     # quoted: the normal prompt
-                            (['--log-dir', 'Y:/logs'], 'deny')):
-            line = submit.again_line('land.py', ['-C', root, BRANCH, '--expect-tip', tip] + extra,
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            line = submit.again_line('land.py', ['-C', root, BRANCH, '--expect-tip', tip],
                                      ['aad31bc6c5e0a88a3'], kit=kit)
-            self.assertEqual(rules.decide(lines, 'PowerShell', line), said, line)
-        line = submit.again_line('gate.py', ['land', BRANCH, '-C', root, '--expect-tip', tip],
-                                 ['aad31bc6c5e0a88a3'], kit=kit)
-        self.assertIsNone(rules.decide(lines, 'PowerShell', line))    # no rule: the normal prompt
+            self.assertEqual(rules.decide(lines, 'PowerShell', line), 'allow')
+            for extra, said in ((['--expect-main', tip, '--summary', 'one', '--wait', '5',
+                                  '--fresh', '--keep-branch'], 'allow'),
+                                (['--summary', 'two words'], 'deny'),  # quoted: the normal prompt
+                                (['--log-dir', 'Y:/logs'], 'deny')):
+                line = submit.again_line('land.py',
+                                         ['-C', root, BRANCH, '--expect-tip', tip] + extra,
+                                         ['aad31bc6c5e0a88a3'], kit=kit)
+                self.assertEqual(rules.decide(lines, 'PowerShell', line), said, line)
+            line = submit.again_line('gate.py', ['land', BRANCH, '-C', root, '--expect-tip', tip],
+                                     ['aad31bc6c5e0a88a3'], kit=kit)
+            self.assertIsNone(rules.decide(lines, 'PowerShell', line))  # no rule: normal prompt
 
     def run_tool(self, *args):
         return subprocess.run([sys.executable] + list(args), capture_output=True, text=True,
@@ -540,8 +551,8 @@ class NamedReview(SubmitCase):
                 head = ('-C %s %s' % (root, BRANCH) if tool == 'land.py'
                         else 'land %s -C %s' % (BRANCH, root))
                 self.assertEqual(lines[1:], [
-                    'Instead: python %s/tools/%s %s --expect-tip %s --fresh --reviewed-by '
-                    'agent-r1 --submit' % (kit, tool, head, tip)])
+                    'Instead: %s %s/tools/%s %s --expect-tip %s --fresh --reviewed-by '
+                    'agent-r1 --submit' % (kitroot.python(), kit, tool, head, tip)])
                 rec, why = result.read(self.repo.root, BRANCH, 'land')
                 self.assertIsNone(rec, (rec, why))
 
@@ -562,8 +573,9 @@ class NamedReview(SubmitCase):
                 r = self.run_tool(*(argv + rest + ['--submit']))
                 self.assertEqual(r.returncode, G.USAGE, (r.stdout, r.stderr))
                 self.assertEqual(r.stdout.splitlines()[1:], [
-                    'Instead: python %s/tools/%s %s --expect-main %s --summary "two words" '
-                    '--wait 5 --reviewed-by agent-r1 --submit' % (kit, tool, head, self.main)])
+                    'Instead: %s %s/tools/%s %s --expect-main %s --summary "two words" '
+                    '--wait 5 --reviewed-by agent-r1 --submit' % (kitroot.python(), kit, tool,
+                                                                  head, self.main)])
 
     def test_the_tools_take_reviewed_by_only_with_submit(self):
         tip = 'b' * 40
@@ -1240,7 +1252,13 @@ class Prune(SubmitCase):
     def test_a_file_in_use_is_left_and_the_rest_go(self):
         payload, output = self.finished()
         self.age(payload, output)
-        with open(output, encoding='utf-8'):        # open: Windows refuses its delete
+        real = os.remove
+
+        def remove(path, *a, **kw):                 # in use: the delete is refused
+            if os.path.normcase(path) == os.path.normcase(output):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(detached.os, 'remove', side_effect=remove):
             self.assertEqual(submit.prune(self.repo.root), [payload])
         self.assertEqual((os.path.exists(payload), os.path.exists(output)), (False, True))
 
@@ -1317,8 +1335,8 @@ class RealDetach(SubmitCase):
         self.assertEqual(lines[0], 'REVIEW kit/feature %s: LAND by pm-kit:reviewer/opus '
                                    '(agent-r1)' % tip)
         lines = lines[1:]
-        self.assertTrue(lines[0].startswith('SUBMITTED kit/feature tip %s wait: python ' % tip),
-                        lines)
+        self.assertTrue(lines[0].startswith('SUBMITTED kit/feature tip %s wait: %s '
+                                            % (tip, kitroot.python())), lines)
         self.assertTrue(lines[0].endswith(' wait-result kit/feature --tip %s --kind land -C %s'
                                           % (tip, self.main_top())), lines)  # not the worktree
         rec, why = result.wait(wt, BRANCH, tip, kind='land', timeout_s=HANG_S, poll_s=0.1)

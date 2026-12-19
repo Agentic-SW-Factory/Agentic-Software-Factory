@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib import config as kconfig
 from kitlib import guard
 from kitlib.git import repo
@@ -16,10 +17,13 @@ from kitlib.guard import commands_nested as cn
 from kitlib.guard import context, jail, modes, rules
 from kitlib.guard import shell as sh
 from kitlib.host.registry import PLUGIN_NAME
+from tests.platforms import WINDOWS, windows_only
 
 from . import world as W
 from .claudehost import action, decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 P = PLUGIN_NAME + ':'                 # kitlib.host.agentname.PREFIX (tests/host/test_agentname.py pins it)
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
@@ -172,6 +176,7 @@ class Roots(Base):
     def test_home_folder(self):
         self.jailed(self.write(os.path.join(self.w.home, 'notes.txt')))
 
+    @windows_only('drive letters are Windows only')
     def test_other_drive(self):
         self.jailed(self.write(os.path.join(other_drive(self.w.base), 'elsewhere', 'x.txt')))
 
@@ -533,10 +538,12 @@ class RepoGroups(Base):
         self.group(self.w.main, link)
         self.assertEqual(self.tops(), [jail.real(self.w.peer)])
         self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
-        if os.name == 'nt':
-            self.group(self.w.main.upper(), self.w.peer.upper())
-            self.assertEqual(self.tops(), [jail.real(self.w.peer)])
-            self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_a_case_variant_names_the_checkout(self):
+        self.group(self.w.main.upper(), self.w.peer.upper())
+        self.assertEqual(self.tops(), [jail.real(self.w.peer)])
+        self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
 
     def test_a_link_out_of_a_grouped_worktree_stays_outside(self):
         self.group(self.w.main, self.w.peer)
@@ -621,6 +628,103 @@ class RepoGroups(Base):
                 self.jailed(self.write(os.path.join(self.w.peer, 'README.md'), env=COORDINATOR, sub=False))
 
 
+class PackRepos(Base):
+    """Pack repos (docs/guard-jail-roles.md "Write jail"): a session of a repository whose .kit.json writes a
+    pack true reaches the linked worktrees under that pack's main checkout (the machine config's plugin_packs)
+    for file writes and git that changes the checkout, never its main checkout; a kit tool's -C is judged
+    group-only; the pack's read-only and add-only data roots only deny."""
+    SUB, DEEP_MAIN = dict(), dict(env=DEEP, sub=False)
+
+    def pack(self, packs=True, table=None):
+        data = {'repo': {'name': 'demo', 'push_block': True}, 'guard': {'data_roots': [
+            {'path': self.w.add, 'mode': 'add-only'}, {'path': self.w.ro, 'mode': 'read-only'},
+            {'path': self.w.open, 'mode': 'open'}]}}
+        if packs is not None:
+            data['packs'] = {'creative': packs}
+        self.w.kit(data)
+        self.w.user_config({'plugin_packs': {'creative': self.w.peer} if table is None else table})
+
+    def denied(self, d):
+        self.assertIsNotNone(d, 'allowed')
+        self.assertEqual(d.verdict, 'deny', d.reason)
+        return d
+
+    def test_a_session_writes_and_runs_git_in_a_pack_worktree(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        self.pack()
+        for kw in (self.SUB, self.DEEP_MAIN):
+            with self.subTest(kw):
+                self.allowed(self.write(target, **kw))
+                self.allowed(self.run_bash('echo x > "%s"' % W.fwd(target), **kw))
+                self.allowed(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer_wt), **kw))
+                self.allowed(self.run_bash('git -C "%s" switch -c pack/x' % W.fwd(self.w.peer_wt), **kw))
+        self.jailed(self.run_bash('git -C "%s" commit -m x' % W.fwd(self.w.peer_wt)), 'git-plain-commit')
+
+    def test_no_grant_without_every_setting(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        for name, packs, table in (('no packs key', None, None), ('packs.creative false', False, None),
+                                   ('the pack not listed', True, {'other': self.w.peer}),
+                                   ('a relative path', True, {'creative': 'base/peer'}),
+                                   ('another entry malformed', True, {'creative': self.w.peer, 'x': 'rel'}),
+                                   ('not an object', True, [self.w.peer]),
+                                   ('a linked worktree listed', True, {'creative': self.w.peer_wt})):
+            with self.subTest(name):
+                self.pack(packs, table)
+                self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
+                self.jailed(self.write(target))
+                self.jailed(self.write(target, **self.DEEP_MAIN))
+
+    def test_a_pack_main_checkout_and_other_repositories_stay_outside(self):
+        self.pack()
+        new = os.path.join(self.w.peer, '.claude', 'worktrees', 'x')
+        kit = W.fwd(self.w.kit_dir)
+        for kw in (self.SUB, dict(env=COORDINATOR, sub=False, cwd=self.w.main)):
+            with self.subTest(kw):
+                self.denied(self.write(os.path.join(self.w.peer, 'README.md'), **kw))
+                self.denied(self.run_bash('git -C "%s" worktree add "%s" -b pack/x' % (W.fwd(self.w.peer), W.fwd(new)),
+                                          **kw))
+                self.denied(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer), **kw))
+                self.denied(self.write(os.path.join(self.w.third, 'a.py'), **kw))
+                self.jailed(self.write(os.path.join(self.w.peer_out, 'a.py'), **kw))
+        self.jailed(self.write(os.path.join(self.w.foreign, 'a.py')))      # (under main: the coordinator's own root)
+        self.jailed(self.run_bash('git -C "%s" worktree add "%s" -b pack/y'
+                                  % (W.fwd(self.w.wt), W.fwd(os.path.join(self.w.peer_wt, 'x')))))
+
+    def test_a_kit_tools_checkout_is_judged_group_only(self):
+        W.deny_softened()                       # unplaced warns by default (test_cheap.py)
+        self.addCleanup(W.allow_unplaced)
+        self.pack()
+        kit, pw = W.fwd(self.w.kit_dir), W.fwd(self.w.peer_wt)
+        for text in ("python %s/tools/new_worktree.py -C '%s' kit/x --base 'a \"b\" c'" % (kit, pw),
+                     "python %s/tools/backlog.py -C '%s' show 'a \"b\" c'" % (kit, pw),
+                     "python %s/tools/commit.py -C '%s' -m 'a \"b\" c' x.py" % (kit, pw)):
+            with self.subTest(text):
+                self.jailed(self.run_ps(text), 'unplaced')
+
+    def test_a_packs_read_only_root_holds_and_its_open_root_is_not_given(self):
+        self.pack()
+        for kw in (self.SUB, self.DEEP_MAIN):
+            with self.subTest(kw):
+                d = self.jailed(self.write(os.path.join(self.w.peer_ro, 'x.md'), **kw))
+                self.assertIn('read-only', d.reason)
+                self.jailed(self.write(os.path.join(self.w.peer_open, 'x.md'), **kw))
+        new = os.path.join(self.w.peer_add, 'new.bin')
+        d = self.jailed(self.write(new, env=COORDINATOR, sub=False, cwd=self.w.main))
+        self.assertIn('(group data, add-only, from "%s/.kit.json")' % W.fwd(self.w.peer), d.reason)
+
+    def test_pack_tops_and_pack_top(self):
+        self.pack()
+        ctx = self.w.ctx(environ={})
+        self.assertEqual([jail.real(p) for p in jail.pack_tops(ctx, self.w.wt)], [jail.real(self.w.peer)])
+        self.assertEqual(jail.pack_tops(ctx, None), [])
+        self.assertTrue(jail.pack_top(ctx, self.w.peer, self.w.main))
+        for target in (self.w.peer_wt, os.path.join(self.w.peer, 'sub'), self.w.third, None):
+            with self.subTest(target):
+                self.assertFalse(jail.pack_top(ctx, target, self.w.main))
+        self.pack(table={'creative': self.w.main})          # the session's own main checkout is no pack
+        self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
+
+
 class DataRoots(Base):
     def test_add_only_takes_a_new_file(self):
         self.allowed(self.write(os.path.join(self.w.add, 'model-2.bin')))
@@ -690,14 +794,21 @@ class DataRoots(Base):
             with self.subTest(text):
                 self.jailed(self.run_bash(text))
 
-    def test_add_only_cmd_copy_and_move(self):
+    def cmd_copy_files(self):
         touch(os.path.join(self.w.wt, 'out', 'new.bin'))
         touch(os.path.join(self.w.wt, 'out', 'model-1.bin'))
         touch(os.path.join(self.w.wt, 'out', 'run7', 'a.bin'))
         touch(os.path.join(self.w.add, 'model-1.bin'))
-        add = self.w.add
+        return self.w.add
+
+    def test_add_only_cmd_copy_and_move(self):
+        add = self.cmd_copy_files()
         self.allowed(self.run_ps('cmd /c copy out\\new.bin "%s"' % add))
         self.allowed(self.run_ps('cmd /c move /y out\\new.bin "%s\\"' % add))
+
+    @windows_only('cmd.exe and its programs read a word that starts with / as a switch')
+    def test_add_only_cmd_copy_and_move_over_a_file(self):
+        add = self.cmd_copy_files()
         self.jailed(self.run_ps('cmd /c copy out\\model-1.bin "%s"' % add))
         self.jailed(self.run_ps('cmd /c move out\\model-1.bin "%s"' % add))
         self.jailed(self.run_ps('cmd /c copy out\\run7 "%s"' % add))       # cmd copies the folder's files
@@ -979,10 +1090,14 @@ class ShellForms(Base):
 
     def test_writes_inside_the_roots(self):
         for text in ('echo hi > out.txt', 'rm -rf build', 'mkdir -p "%s/run"' % W.fwd(self.w.temp),
-                     'echo x > /tmp/kit-x.log', 'python tools/x.py > "%s/x.log" 2>&1' % W.fwd(self.w.temp)):
+                     'python tools/x.py > "%s/x.log" 2>&1' % W.fwd(self.w.temp)):
             with self.subTest(text):
                 self.allowed(self.run_bash(text))
         self.allowed(self.run_ps('Set-Content -Path out.txt -Value x'))
+
+    @windows_only('Git Bash (MSYS) maps /d/x and /tmp to Windows folders')
+    def test_bash_tmp_is_inside_the_roots(self):
+        self.allowed(self.run_bash('echo x > /tmp/kit-x.log'))
 
     def test_bash_tmp_is_the_agents_temp_folder_when_named(self):
         # /tmp stands for AGENT_TEMP when it is set, so a junction there out of the roots is judged
@@ -1004,8 +1119,8 @@ class ShellForms(Base):
         self.assertIn('Instead: git -C "%s" rm -q x' % W.fwd(self.w.wt), d.reason)
         # a commit: plain git in the worktree is refused too (git-plain-commit), so the kit's commit tool there
         d = self.jailed(self.run_bash('git -C "%s" commit -m x' % W.fwd(self.w.plain)))
-        self.assertIn('Instead: python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                      % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)), d.reason)
+        self.assertIn('Instead: %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                      % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)), d.reason)
 
 
 class MainGit(Base):
@@ -1138,7 +1253,7 @@ class LanderMainCheckout(MainGit):
         # a repository whose .kit.json does not let the lander write its main checkout: the cause is
         # roles.lander.edit_main_checkout, and the refusal says so (fetch: the jail; merge: main history)
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" fetch origin main' % self.main, 'write-jail'),
                            ('git -C "%s" fetch origin' % self.main, 'write-jail'),
                            ('git -C "%s" merge --ff-only origin/main' % self.main, 'git-main-history')):
@@ -1153,7 +1268,7 @@ class LanderMainCheckout(MainGit):
         # every landing form is refused until the role is set, so the role is named first: a refusal
         # that named the arguments would offer an Instead that is refused too
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" merge feature' % self.main, 'git-main-history'),
                            ('git -C "%s" merge --no-ff origin/main' % self.main, 'git-main-history'),
                            ('git -C "%s" fetch --all' % self.main, 'write-jail'),
@@ -1618,9 +1733,11 @@ class UnplacedGit(MainGit):
     def test_bash_env_changers_the_guard_does_not_read_pass(self):
         m, wt = self.main, W.fwd(self.w.wt)
         g = 'git -C "%s" branch -c main old' % wt
+        # a backslash before the name: the guard's Windows reading keeps it, so the name is not
+        # GIT_DIR and the git passes as written; on Linux it reads GIT_DIR set by name, as bash does
+        escaped = ['export \\GIT_DIR="%s/.git"; %s' % (m, g), 'env \\GIT_DIR="%s/.git" %s' % (m, g)]
+        (self.judged_as_written if WINDOWS else self.git_env_jailed)(escaped)
         self.judged_as_written([
-            'export \\GIT_DIR="%s/.git"; %s' % (m, g),
-            'env \\GIT_DIR="%s/.git" %s' % (m, g),
             "bash -a -c 'read GIT_DIR <<< \"%s/.git\"; %s'" % (m, g),
             "bash -ac 'read GIT_DIR <<< \"%s/.git\"; %s'" % (m, g),
             "bash -o allexport -c 'read GIT_DIR <<< \"%s/.git\"; %s'" % (m, g),
@@ -1698,8 +1815,8 @@ class UnplacedGit(MainGit):
                 # in the worktree plain git's commit is refused too (git-plain-commit): the kit's tool
                 d = self.jailed(self.git(text, 'worker'), 'git-main-history')
                 self.assertIn(cause, d.reason)
-                self.assertIn('Instead: python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed> ['
-                              % (rules.kit_tool(self.w.ctx(), 'commit'), wt), d.reason)
+                self.assertIn('Instead: %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed> ['
+                              % (rules.run_tool(self.w.ctx(), 'commit'), wt), d.reason)
 
     def test_an_unplaceable_git_grep_reads_with_or_without_a_pager(self):
         # grep -O runs the pager it names; only an attacker hides a write there (honest mistakes only)
@@ -2136,6 +2253,7 @@ class DevDrive(Base):
         self.bound()
         self.allowed(self.write(os.path.join(self.off, 'x.txt'), sub=False, env=self.agents))
 
+    @windows_only('drive letters are Windows only')
     def test_a_drive_root_dev_drive(self):
         drive = os.path.splitdrive(self.w.base)[0] + '/'
         away = os.path.join(other_drive(self.w.base), 'agents')

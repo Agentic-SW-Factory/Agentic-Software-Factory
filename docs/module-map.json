@@ -558,6 +558,13 @@
    "why": "The repo checks, one each",
    "layer": "services"
   },
+  "pinnedfeed": {
+   "paths": [
+    "kitlib/pinnedfeed"
+   ],
+   "why": "A sha256-pinned feed folder checked before a reader uses its files",
+   "layer": "services"
+  },
   "platform": {
    "paths": [
     "kitlib/platform"
@@ -1224,6 +1231,12 @@
   },
   {
    "from": "coordinatorstart",
+   "to": "ownerfiles",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
    "to": "pluginsource",
    "kind": "build",
    "why": "apps uses services"
@@ -1695,6 +1708,12 @@
    "to": "host",
    "kind": "build",
    "why": "guard uses facts"
+  },
+  {
+   "from": "hookrun",
+   "to": "ownerfiles",
+   "kind": "build",
+   "why": "guard uses services"
   },
   {
    "from": "hookrun",
@@ -2490,6 +2509,12 @@
   },
   {
    "from": "landing",
+   "to": "kitlib-root",
+   "kind": "build",
+   "why": "work uses base"
+  },
+  {
+   "from": "landing",
    "to": "loadnode",
    "kind": "build",
    "why": "same layer (work): landing's row names loadnode"
@@ -3177,6 +3202,12 @@
    "to": "config",
    "kind": "build",
    "why": "services uses facts"
+  },
+  {
+   "from": "pinnedfeed",
+   "to": "fs",
+   "kind": "build",
+   "why": "services uses base"
   },
   {
    "from": "pluginsource",
@@ -3985,6 +4016,12 @@
   {
    "from": "tools",
    "to": "pieces",
+   "kind": "build",
+   "why": "entry uses services"
+  },
+  {
+   "from": "tools",
+   "to": "pinnedfeed",
    "kind": "build",
    "why": "entry uses services"
   },

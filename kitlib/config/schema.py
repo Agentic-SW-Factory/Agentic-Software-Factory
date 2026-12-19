@@ -46,7 +46,7 @@ OWNER_PATHS = list(dict.fromkeys(
     ['AGENTS.md'] + list(registry.union('owner_paths'))
     + ['docs/agent-profile.md', '.github/workflows/', '.kit.json', 'tools/gate.json',
        'kitlib/gate/strict_defaults.py', 'kitlib/backlog/roles.py',
-       'hosts/claude/managed-settings.json', user.DIR_NAME + '/' + user.FILE_NAME]))
+       'hosts/claude/managed-settings.json', user.DIR_NAME + '/' + user.FILE_NAME, user.GROUPS_DIR]))
 OWNER_PATHS_EXCEPT = [w + '/' for w in registry.union('worktrees_directory')]
 
 # The heavy-program entry shape: kit defaults (policy.HEAVY_DEFAULTS) and `.kit.json` "heavy".programs.
@@ -217,7 +217,7 @@ SECTIONS = {
     'roles': {},
     'kinds': {},
     'packs': {
-        'creative': Field(Bool(), True, 'the creative pack (content/packs.json and content/packs/creative/skills/: the art, 3D and sound skills and the Blender, ComfyUI and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only'),
+        'creative': Field(Bool(), True, 'the creative pack (content/packs.json and content/packs/creative/skills/: the art, 3D and sound skills and the Blender, ComfyUI and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); written true, it also lets this repository\'s sessions write and commit in the linked worktrees of the pack\'s main checkout the machine config\'s plugin_packs names, and its coordinator make a new pack/<slug> worktree there with kit-coord worktree_new, which writes that checkout\'s git dir (docs/guard-jail-roles.md "Write jail", pack repos); the default grants none of that; read from the main checkout only'),
     },
     'backlog': {
         'store': Field(Either(Enum('ref', 'branch', 'main'), RelPath()), 'ref',
