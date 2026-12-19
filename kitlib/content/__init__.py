@@ -7,7 +7,8 @@ none without the file: docs/content.md "Packs"). `skill_layout(paths, packs_data
 check of those folders against packs.json, over kit-relative paths and the file's bytes, so the
 plugin export runs it on the exported tree too; `skill_of(rel)` names the skill folder a path is
 in. `parse_interface(data, hosts)` reads a pack's interface file (docs/content.md "The pack's
-interface"), each {host} entry expanded; the interface test and the plugin export both read it. `skill_folders(root)` lists the skill folders a reader walks, `skill_folders_of(content)` those
+interface"), each {host} entry expanded; the interface test and the plugin export both read it, and
+`pack_own_paths(face, pack)` is the one statement of the paths a pack owns. `skill_folders(root)` lists the skill folders a reader walks, `skill_folders_of(content)` those
 of a loaded Content. `render(root, renderers)` asks each
 host's ContentRenderer for its files. `drift` compares them with the committed files: a file that
 differs, one that is missing, and one in a folder a renderer owns that it no longer writes, or in a
@@ -53,6 +54,9 @@ PACK_KEYS = ('mcp',)
 INTERFACE = 'interface.json'                   # each pack's interface: PACKS_DIR_REL/<pack>/INTERFACE
 HOSTS_REL = 'hosts.json'
 HOST = '{host}'                                # in an interface path: each host hosts.json names
+# Under a pack plugin's root, hosts/<host>/shell/packs/: the kit renders it, so it is no pack's own
+# path (pack_own_paths), and a pack laid over the kit never writes there.
+PACK_ROOT_DIR = re.compile(r'^hosts/[a-z][a-z0-9-]*/shell/packs/')
 KIT_REL = 'kit.json'
 ROSTER_REL = 'docs/ROSTER.md'
 SKIP_DIRS = ('__pycache__',)
@@ -302,6 +306,14 @@ def parse_interface(data, hosts, where=INTERFACE):
 def interface_paths(face):
     """Every path an Interface's `files` give, {host} entries expanded, in order."""
     return tuple(p for _entry, paths in face.files for p in paths)
+
+
+def pack_own_paths(face, pack):
+    """The paths pack `pack` owns, from its Interface `face`: interface_paths less every pack
+    plugin root (PACK_ROOT_DIR; the kit renders those), then its skills folder, ending in /. The
+    paths the pack repo holds and the export lays over the kit (docs/plugin-source.md)."""
+    return (tuple(p for p in interface_paths(face) if not PACK_ROOT_DIR.match(p))
+            + (PACK_SKILLS_REL % pack + '/',))
 
 
 def role_modes(kit):

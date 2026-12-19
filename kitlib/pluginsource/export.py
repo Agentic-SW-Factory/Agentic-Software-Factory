@@ -51,9 +51,6 @@ _PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-
 # A server argument from a plugin's root: a host's plugin-root variable (${<HOST>_PLUGIN_ROOT}, or
 # ${PLUGIN_ROOT}), which the host replaces with that root, then a /.
 PLUGIN_ROOT_ARG = re.compile(r'^\$\{(?:[A-Z][A-Z0-9_]*_)?PLUGIN_ROOT\}/')
-# Under a pack plugin's root, hosts/<host>/shell/packs/: the kit renders it, so a pack laid over the
-# kit never writes there (pack_paths).
-_PACK_ROOT_DIR = re.compile(r'^hosts/[a-z][a-z0-9-]*/shell/packs/')
 LEFT_OUT = 'tests'                   # the top-level folder export leaves out
 _VERSION = re.compile(rb'("version"\s*:\s*")([^"\\]*)(")')
 _BOM = b'\xef\xbb\xbf'
@@ -332,8 +329,7 @@ def pack_paths(pack, oids, data):
         face = kcontent.parse_interface(face, kcontent.host_names(blob(kcontent.HOSTS_REL)), rel)
     except kcontent.ContentError as e:
         raise plugin_layout.RefreshError(str(e))
-    paths = [p for p in kcontent.interface_paths(face) if not _PACK_ROOT_DIR.match(p)]
-    return tuple(paths) + (kcontent.PACK_SKILLS_REL % pack + '/',)
+    return kcontent.pack_own_paths(face, pack)
 
 
 def _overlay(entries, skipped, data, oids, packs):
@@ -346,7 +342,7 @@ def _overlay(entries, skipped, data, oids, packs):
         checkout, sha = packs[name]
         on = pack_paths(name, oids, data)
         mine = [e for e in _tree(checkout, sha) if e[3].split('/')[0] != LEFT_OUT]
-        under = [e[3] for e in mine if _PACK_ROOT_DIR.match(e[3])]
+        under = [e[3] for e in mine if kcontent.PACK_ROOT_DIR.match(e[3])]
         if under:
             raise plugin_layout.RefreshError('pack %s at %s holds %s, under a pack plugin root the kit renders'
                                              % (name, sha[:12], under[0]))

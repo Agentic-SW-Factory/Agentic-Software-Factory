@@ -16,6 +16,7 @@ from kitlib.host import registry
 from kitlib.host.content import ContentError
 from kitlib.content import generated
 from kitlib.machinepaths import tree_files
+from tests import packtree
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ART = content.PACK_SKILLS_REL % 'creative' + '/art'
@@ -99,16 +100,26 @@ def links(root, paths):
     core_skills, packs = content.skill_layout(layout, data.encode('utf-8') if data is not None else None)
     # The host names, for an entry's {host}: hosts.json's keys (no host name is written under content/).
     hosts = content.host_names(_text(root, content.HOSTS_REL) if content.HOSTS_REL in have else None)
+    # An external pack (its interface here, its skills folder not; tests/packtree.py): its own files
+    # are in its own repository, so only the core's side of its links is checked here.
+    outside = packtree.external(paths, lambda rel: _text(root, rel).encode('utf-8'))
     out = []
     for pack in packs:
         rel = content.interface_rel(pack.name)
         if rel in have:
             out += _pack_links(root, paths, have, pack, content.parse_interface(_text(root, rel), hosts, rel),
-                               core_skills)
+                               core_skills, outside.get(pack.name))
     return out
 
 
-def _pack_links(root, paths, have, pack, face, core_skills):
+def _on(rel, entries):
+    """`rel` is one of `entries` or under one of them that ends in /."""
+    return any(rel == f or (f.endswith('/') and rel.startswith(f)) for f in entries)
+
+
+def _pack_links(root, paths, have, pack, face, core_skills, own=None):
+    """`own`: an external pack's own paths (None for a pack in the tree): any of them present is
+    `half:`, its modules are its kitlib folders and its .py stems, and the pack-side checks skip."""
     home = '%s/%s/' % (content.PACKS_DIR_REL, pack.name)
     names, uses = face.names, face.uses
     files = list(content.interface_paths(face))
@@ -118,7 +129,7 @@ def _pack_links(root, paths, have, pack, face, core_skills):
     used_by = {p: holds for _, group, holds in groups for p in group}
 
     def in_pack(rel):
-        return rel.startswith(home) or any(rel == f or (f.endswith('/') and rel.startswith(f)) for f in files)
+        return rel.startswith(home) or _on(rel, files)
 
     packages = {_folder(p) for p in paths if _base(p) == '__init__.py'}
 
@@ -133,6 +144,12 @@ def _pack_links(root, paths, have, pack, face, core_skills):
     core_paths = [p for p in paths if not in_pack(p)]
     pack_modules = {dotted(p) for p in pack_paths if p.endswith(PY) and _folder(p) in packages}
     pack_stems = {os.path.splitext(_base(p))[0] for p in pack_paths if script(p)}
+    out = []
+    if own is not None:
+        out += ['half: %s' % p for p in paths if _on(p, own)]
+        pack_modules = {f.rstrip('/').replace('/', '.') for f in own if f.startswith('kitlib/') and f.endswith('/')}
+        pack_stems = {os.path.splitext(_base(f))[0] for f in own if f.endswith(PY)}
+        pack_paths = []
     core_scripts = {_base(p) for p in core_paths if script(p) and p.startswith(SCRIPT_TOPS)}
     core_stems = {os.path.splitext(s)[0] for s in core_scripts}
 
@@ -143,7 +160,6 @@ def _pack_links(root, paths, have, pack, face, core_skills):
     # file holding none of them is not parsed (parsing every core file costs seconds).
     roots = {m for m in pack_modules if not any(r != m and within(m, r) for r in pack_modules)}
     marks = {r.split('.')[-1] for r in roots} | pack_stems
-    out = []
     # Core to pack, imports: none, tests included.
     for p in core_paths:
         text = _text(root, p) if p.endswith(PY) else None
@@ -205,8 +221,11 @@ def _pack_links(root, paths, have, pack, face, core_skills):
                 out.append('stale: used_by %s lacks %s' % (p, ', '.join(lack)))
             elif holds is None and p not in named_by:
                 out.append('stale: used_by %s holds none of the pack names' % p)
+    if own is not None:
+        return out
     for kind in ('imports', 'scripts', 'skills'):
         out += ['stale: uses.%s %s is used by no pack file' % (kind, e) for e in uses[kind] if e not in seen[kind]]
+
     def present(f):
         return f in have or (f.endswith('/') and any(p.startswith(f) for p in paths))
 
@@ -306,9 +325,12 @@ class Load(Tree):
             content.load_packs(self.root)
 
     def test_load_reads_the_real_packs_against_the_real_skills(self):
+        # The kit's tree names the pack and holds none of its skills (they are in its own repository);
+        # the pack's run_tests.py runs this over the kit with the pack laid over it, where it has them.
         c = content.load(KIT_ROOT)
         self.assertEqual([p.name for p in c.packs], ['creative'])
-        self.assertTrue(c.packs[0].skills)
+        here = os.path.isdir(os.path.join(KIT_ROOT, *(content.PACK_SKILLS_REL % 'creative').split('/')))
+        self.assertEqual(bool(c.packs[0].skills), here)
         self.assertEqual(content.skill_folders_of(c), tuple(f for f, _ in content.skill_folders(KIT_ROOT)))
 
 
@@ -500,6 +522,28 @@ class Interface(Tree):
     def test_a_holds_entry_is_stale_when_any_one_string_is_missing(self):
         self.write('kitlib/guard/policy.py', "WRITES = ('art_exec',)\n")
         self.one('stale', "'art_draw'")
+
+    def external(self, keep=()):
+        """The planted pack as an external one: its interface listed, none of its own files but `keep`."""
+        own = ('kitlib/artmcp/', 'optional/art/', 'hosts/alpha/shell/art_server.py', ART + '/')
+        self.paths = [p for p in self.paths if p in keep or not any(p == f or p.startswith(f) for f in own)]
+
+    def test_an_external_pack_is_clean(self):
+        self.external()
+        self.assertEqual(self.found(), [])
+
+    def test_a_core_import_of_an_external_packs_module_fails(self):
+        self.external()
+        for i, (text, name) in enumerate((('from kitlib.artmcp import server\n', 'kitlib.artmcp'),
+                                          ('import art_server\n', 'art_server'))):
+            with self.subTest(text=text):
+                self.paths = [p for p in self.paths if not p.startswith('kitlib/core')]
+                self.add('kitlib/core%d.py' % i, text)
+                self.one('core-import', name, also='core-text')
+
+    def test_a_half_moved_pack_fails(self):
+        self.external(keep=('optional/art/art_gen.py',))
+        self.one('half', 'optional/art/art_gen.py')
 
     def test_a_file_outside_the_path_list_is_never_read(self):
         self.write('.claude/worktrees/other/kitlib/core.py', 'from kitlib import artmcp\n')

@@ -16,8 +16,18 @@ from hosts.codex.adapter import content as cc
 from kitlib import content as kcontent
 from kitlib.host import content as hc
 from kitlib.host import registry
+from kitlib.machinepaths import tree_files
+from tests import packtree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _read(rel):
+    """The bytes of kit-relative `rel`."""
+    with open(os.path.join(ROOT, *rel.split('/')), 'rb') as f:
+        return f.read()
+
+
 ROLE = (b'---\nname: alpha\ndescription: "Builds: things. Ask {{agent:beta}} first."\ntier: deep\n'
         b'sandbox: read-only\ncapabilities: [read]\nmode: read\n---\n'
         b'Read {{profile_path}} and {{instructions_file}} in {{worktrees_dir}}; "quote" \\ back.\n'
@@ -258,8 +268,16 @@ class Manifests(unittest.TestCase):
         # Codex loads every pack (no per-repository switch): the core folder, then each pack's.
         self.assertEqual(plugin['skills'], ['./content/skills/', './content/packs/creative/skills/'])
         self.assertEqual(plugin['mcpServers'], './hosts/codex/shell/mcp.json')
+        # An external pack's own files (tests/packtree.py) are in the export, which lays the pack over
+        # the kit, and not in the kit's tree.
+        own = [f for paths in packtree.external(tree_files(ROOT), _read).values() for f in paths]
+
+        def here(rel):
+            return (any(rel == f.rstrip('/') or (f.endswith('/') and rel.startswith(f)) for f in own)
+                    or os.path.exists(os.path.join(ROOT, *rel.split('/'))))
+
         for rel in plugin['skills'] + [plugin['mcpServers']]:
-            self.assertTrue(os.path.exists(os.path.join(ROOT, *rel[2:].strip('/').split('/'))), rel)
+            self.assertTrue(here(rel[2:].strip('/')), rel)
         # Codex starts a plugin's MCP server in its cache copy and expands no ${PLUGIN_ROOT}.
         servers = json.loads(files[cc.MCP_REL])
         self.assertEqual(sorted(servers), ['mcpServers'])
@@ -272,7 +290,7 @@ class Manifests(unittest.TestCase):
             server = servers['mcpServers'][name]
             self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, *server['args'][0].split('/'))))
+            self.assertTrue(here(server['args'][0]), server['args'][0])
         # The owner's decision: only the read-only servers run without a prompt under approval policy never.
         approval = {name: server.get('default_tools_approval_mode') for name, server in servers['mcpServers'].items()}
         self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None,
