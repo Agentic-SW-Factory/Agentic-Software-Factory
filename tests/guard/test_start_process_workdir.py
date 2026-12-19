@@ -6,6 +6,7 @@ still read where it is (docs/guard-core.md "Parsing", and "Rules" for main-check
 import unittest
 
 from kitlib.guard import commands
+from tests.platforms import WINDOWS
 
 from . import world as W
 from .claudehost import decide
@@ -25,11 +26,15 @@ class Placeable(unittest.TestCase):
 
     def test_forms_it_places(self):
         for text in ('Q:' + BS, 'Q:/', 'Q:' + BS + 'repo', 'q:/repo/sub', 'repo', '.', '..' + BS + 'repo',
-                     BS + 'repo', '/repo', '~', '~' + BS + 'x', BS * 2 + 'server' + BS + 'share' + BS + 'x',
-                     'FileSystem::Q:' + BS + 'repo', 'Microsoft.PowerShell.Core' + BS + 'FileSystem::Q:' + BS + 'r',
-                     BS + 'FileSystem::Q:' + BS + 'repo'):
+                     BS + 'repo', '/repo', '~', '~' + BS + 'x', BS * 2 + 'server' + BS + 'share' + BS + 'x'):
             with self.subTest(text=text):
                 self.assertFalse(commands.sp_workdir_unplaceable(text))
+        # a drive path on Windows; on Linux no absolute path, and refused as a drive-relative one
+        # would be (the stricter side)
+        for text in ('FileSystem::Q:' + BS + 'repo', 'Microsoft.PowerShell.Core' + BS + 'FileSystem::Q:' + BS + 'r',
+                     BS + 'FileSystem::Q:' + BS + 'repo'):
+            with self.subTest(text=text):
+                self.assertEqual(bool(commands.sp_workdir_unplaceable(text)), not WINDOWS)
 
 
 class LockedMain(unittest.TestCase):

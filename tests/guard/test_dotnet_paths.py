@@ -37,10 +37,11 @@ class Base(unittest.TestCase):
     def allowed(self, d):
         self.assertIsNone(d, d and d.reason)
 
-    def backslash_named(self, d, rule):
+    def backslash_named(self, d, rule=None):
         """A .NET `<wt>\\x` is the worktree's file on Windows; on Linux its `\\` is a name's character,
-        so the file `wt\\x` in the main checkout's worktrees folder, refused under `rule`."""
-        return self.allowed(d) if WINDOWS else self.denied(d, rule)
+        so the file `wt\\x` in the main checkout's worktrees folder: outside a jailed session's
+        worktree (`rule`), and allowed from the main checkout as `<wt>/x` is (no `rule`)."""
+        return self.allowed(d) if WINDOWS or rule is None else self.denied(d, rule)
 
 
 class Relative(Base):
@@ -99,7 +100,7 @@ class Absolute(Base):
     def test_into_the_worktree(self):
         self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')"))
         self.allowed(self.run_ps("[IO.File]::WriteAllText(\"{wt}/x.txt\", 'y')"))
-        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"), 'main-checkout')
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"), 'write-jail')
 
     def test_net_literal_worktree_path_from_main_cwd_passes(self):
         for text in ("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')", "[IO.Directory]::CreateDirectory('{wt}{sep}d')",
@@ -107,7 +108,7 @@ class Absolute(Base):
                      "$s = [IO.StreamWriter]::new('{wt}{sep}x.txt')"):
             with self.subTest(text=text):
                 self.allowed(self.run_ps(text, cwd=self.w.main))
-        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", cwd=self.w.main), 'main-checkout')
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", cwd=self.w.main))
 
     def test_into_the_main_checkout_from_a_worktree(self):
         d = self.denied(self.run_ps("[IO.File]::WriteAllText('{main}{sep}x.txt', 'y')"), 'main-checkout')
@@ -128,7 +129,7 @@ class Absolute(Base):
 
     def test_replace_with_no_backup(self):
         self.allowed(self.run_ps("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', $null)"))
-        self.backslash_named(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"), 'main-checkout')
+        self.backslash_named(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"), 'write-jail')
 
 
 class Reads(Base):
@@ -191,7 +192,7 @@ class MoreWriters(Base):
                 self.allowed(self.run_ps(text, sub=False))
                 self.allowed(self.run_ps(text.replace("'x.txt'", "'{wt}{sep}x.txt'").replace("'b.txt'", "'{wt}{sep}b.txt'")))
         # Move writes its source too
-        self.backslash_named(self.run_ps(r"[IO.File]::Move('{wt}\a.txt', '{wt}\b.txt')"), 'main-checkout')
+        self.backslash_named(self.run_ps(r"[IO.File]::Move('{wt}\a.txt', '{wt}\b.txt')"), 'write-jail')
 
     def test_from_the_main_checkout(self):
         for text in self.TEXTS:

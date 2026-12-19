@@ -84,9 +84,10 @@ class OtherComputedPaths(Base):
 
     def test_a_computed_source_with_a_literal_destination_passes(self):
         self.assertEqual(self.decide("[IO.File]::Copy($p, '{wt}{sep}b.txt')").verdict, 'allow')
-        # on Linux a .NET `\` is a name's character: the file `wt\b.txt` in the main checkout's worktrees folder
+        # on Linux a .NET `\` is a name's character: the file `wt\b.txt` in the main checkout's worktrees
+        # folder, outside the jailed session's worktree
         d = self.decide("[IO.File]::Copy($p, '{wt}\\b.txt')")
-        self.assertEqual((d.verdict, d.rule), ('allow', '') if WINDOWS else ('deny', 'main-checkout'), d.reason)
+        self.assertEqual((d.verdict, d.rule), ('allow', '') if WINDOWS else ('deny', 'write-jail'), d.reason)
 
 
 if __name__ == '__main__':

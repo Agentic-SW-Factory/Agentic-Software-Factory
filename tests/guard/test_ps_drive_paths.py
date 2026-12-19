@@ -966,11 +966,16 @@ class ResolvePath(unittest.TestCase):
                 self.assertTrue(sh.ps_unplaceable(text))
         # a relative FileSystem:: path is read from the location (B17, cut)
         for text in ('', 'C:\\x', 'C:x', 'x.txt', '.\\a:b', '\\\\srv\\s', '//srv/s',
-                     'FileSystem::C:\\x', 'Microsoft.PowerShell.Core\\FileSystem::\\\\srv\\s',
-                     '\\FileSystem::C:\\x', '.\\x.txt::$DATA', '..\\x.txt::$DATA',
+                     'Microsoft.PowerShell.Core\\FileSystem::\\\\srv\\s',
+                     '.\\x.txt::$DATA', '..\\x.txt::$DATA',
                      'FileSystem::rel', '\\FileSystem::rel'):
             with self.subTest(text):
                 self.assertFalse(sh.ps_unplaceable(text))
+        # a drive path on Windows; on Linux no absolute path, and refused as a drive-relative one
+        # would be (the stricter side; pwsh reads it as the relative C:/x)
+        for text in ('FileSystem::C:\\x', '\\FileSystem::C:\\x'):
+            with self.subTest(text):
+                self.assertEqual(sh.ps_unplaceable(text), not WINDOWS)
 
 
 setUpModule = W.deny_softened           # these pin what the guard cannot place and the dropped rules (world.deny_softened)
