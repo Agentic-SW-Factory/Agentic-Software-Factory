@@ -188,7 +188,7 @@ class Refusals(Base):
         os.remove(self.cfg)
         code, lines = self.run_mode(apply=True)
         self.assertEqual(code, M.EXIT_REFUSED)
-        self.assertIn('open Claude once under account 1', '\n'.join(lines))
+        self.assertIn('open %s once under account 1' % msettings.host_name(), '\n'.join(lines))
         self.assertFalse(os.path.exists(self.cfg))
         with open(self.cfg, 'w') as f:
             f.write('{not json')

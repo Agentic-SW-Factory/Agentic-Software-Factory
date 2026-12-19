@@ -23,10 +23,17 @@ from .common import Plan, Report, free_name, kit_file
 from . import settings
 
 SECTION = 'trust'
-NOT_LAID_OUT = ("account %s's .claude.json is not laid out as the kit writes JSON; writing one key would "
-                "rewrite the whole file. Nothing was written: trust the folder by hand (open claude in %s "
-                "under account %s and accept the prompt)")
-LOST = ("account %s's .claude.json lost the key: a live session rewrote it; close it and run again")
+# the trust file and the host's command are named from the path and hosts.json (settings.host_name), never here
+NOT_LAID_OUT = ("account %(n)s's %(file)s is not laid out as the kit writes JSON; writing one key would "
+                "rewrite the whole file. Nothing was written: trust the folder by hand (open %(host)s in "
+                "%(folder)s under account %(n)s and accept the prompt)")
+LOST = "account %(n)s's %(file)s lost the key: a live session rewrote it; close it and run again"
+NO_FILE = ("no %(path)s: %(host)s was never opened on account %(n)s; open %(host)s once under account %(n)s, "
+           "then run again")
+
+
+def _words(path, n, **more):
+    return dict(more, n=n, path=path, file=os.path.basename(path), host=settings.host_name())
 
 
 class TrustContext(object):
@@ -44,8 +51,7 @@ def edit(path, folder, n):
     is now with `folder` trusted. ValueError naming why it cannot be: not there, a link, not a
     JSON object, laid out as the kit does not write it, `projects` or its entry not an object."""
     if not os.path.isfile(path):
-        raise ValueError('no %s: Claude was never opened on account %s; open Claude once under account %s, '
-                         'then run again' % (path, n, n))
+        raise ValueError(NO_FILE % _words(path, n))
     shared = settings.shared_link(path)
     if shared:
         raise ValueError('%s is %s; replacing it would split it from the file it shares' % (path, shared))
@@ -58,7 +64,7 @@ def edit(path, folder, n):
     if not isinstance(data, dict):
         raise ValueError('%s cannot be read as a JSON object' % path)
     if settings.write(layout, data) != raw:
-        raise ValueError(NOT_LAID_OUT % (n, folder, n))
+        raise ValueError(NOT_LAID_OUT % _words(path, n, folder=folder))
     new = accounts.with_trust(data, folder)
     if new is None:
         return raw, None, None
@@ -86,7 +92,7 @@ def apply_trust(path, folder, n, change):
         if os.path.lexists(bak):
             change.undo = restore
     if edit(path, folder, n)[1] is not None:
-        raise RuntimeError(LOST % n)
+        raise RuntimeError(LOST % _words(path, n))
     return Report(['backup: %s' % bak, 'restore: %s' % restore])
 
 
