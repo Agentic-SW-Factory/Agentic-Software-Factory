@@ -152,6 +152,19 @@ class FolderTrusted(unittest.TestCase):
     def test_a_host_without_the_read_does_not_refuse(self):
         with mock.patch.object(A, '_host_reads', return_value=object()):
             self.assertTrue(A.folder_trusted(self.acct, self.work, self.home))
+            self.assertIsNone(A.trust_file(self.acct, self.home))
+            self.assertIsNone(A.with_trust({}, self.work))
+
+    def test_the_trust_file_is_the_one_folder_trusted_reads(self):
+        self.assertEqual(A.trust_file(self.acct, self.home), os.path.join(self.acct, '.claude.json'))
+        for default in (None, os.path.join(self.home, '.claude')):
+            self.assertEqual(A.trust_file(default, self.home), os.path.join(self.home, '.claude.json'))
+
+    def test_with_trust_is_the_hosts(self):
+        new = A.with_trust({}, self.work)
+        with open(os.path.join(self.acct, '.claude.json'), 'w') as f:
+            json.dump(new, f)
+        self.assertTrue(A.folder_trusted(self.acct, self.work, self.home))
 
 
 class HostReads(unittest.TestCase):

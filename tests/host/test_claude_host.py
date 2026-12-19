@@ -79,6 +79,52 @@ class TrustedOf(unittest.TestCase):
         self.assertTrue(H.trusted_of(data, self.sub))
 
 
+class WithTrust(unittest.TestCase):
+    """with_trust: the parsed .claude.json with the folder's own key trusted, every other key kept,
+    or None when that key already holds true."""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix='kit-trust-'))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.folder = os.path.join(self.root, 'plain-session')
+        self.key = self.folder.replace(os.sep, '/')
+
+    def test_a_new_entry_under_the_slash_form_and_nothing_else_changed(self):
+        data = {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True}}}
+        new = H.with_trust(data, self.folder)
+        self.assertEqual(new, {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True},
+                                                               self.key: {'hasTrustDialogAccepted': True}}})
+        self.assertEqual(data, {'numStartups': 3, 'projects': {'Q:/other': {'hasTrustDialogAccepted': True}}})
+        self.assertTrue(H.trusted_of(new, self.folder))
+
+    def test_an_entry_there_is_set_in_place_keeping_its_fields(self):
+        data = {'projects': {self.key: {'allowedTools': ['x'], 'hasTrustDialogAccepted': False}}}
+        self.assertEqual(H.with_trust(data, self.folder),
+                         {'projects': {self.key: {'allowedTools': ['x'], 'hasTrustDialogAccepted': True}}})
+
+    def test_already_trusted_is_none(self):
+        self.assertIsNone(H.with_trust({'projects': {self.key: {'hasTrustDialogAccepted': True}}}, self.folder))
+
+    def test_a_parent_trust_still_gets_the_folders_own_key(self):
+        data = {'projects': {self.root.replace(os.sep, '/'): {'hasTrustDialogAccepted': True}}}
+        self.assertIn(self.key, H.with_trust(data, self.folder)['projects'])
+
+    def test_no_projects_is_made_with_the_one_entry(self):
+        self.assertEqual(H.with_trust({'userID': 'u'}, self.folder),
+                         {'userID': 'u', 'projects': {self.key: {'hasTrustDialogAccepted': True}}})
+
+    def test_projects_or_its_entry_not_an_object_is_refused(self):
+        for data in ({'projects': []}, {'projects': {self.key: 'x'}}, []):
+            with self.assertRaises(ValueError, msg=data):
+                H.with_trust(data, self.folder)
+
+    @windows_only('Windows paths are case-insensitive, and either slash names the same folder')
+    def test_a_key_in_another_case_or_slash_form_is_kept_as_spelled(self):
+        spelled = self.folder.upper()
+        data = {'projects': {spelled: {'hasTrustDialogAccepted': False}}}
+        self.assertEqual(H.with_trust(data, self.folder), {'projects': {spelled: {'hasTrustDialogAccepted': True}}})
+
+
 def title(name):
     return json.dumps({'type': 'custom-title', 'customTitle': name}) + '\n'
 

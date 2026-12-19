@@ -492,10 +492,9 @@ class RolesCase(unittest.TestCase):
                 ('GET', '/schedules'): ANY, ('POST', '/schedules'): OWNER,
                 # the owner's crossover mode and coordinator switches, as for schedules
                 ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
-                # who runs; the owner starts one, here or through the tunnel
+                # who runs; the owner starts one, or a plain session, here or through the tunnel
                 ('GET', '/coordinators'): ANY, ('POST', '/coordinators/start'): OWNER,
-                # a plain session: the owner here, and through the tunnel only the strong owner
-                ('POST', '/coordinators/plain'): LOCK_WRITE,
+                ('POST', '/coordinators/plain'): OWNER,
                 # a demo reviewer's email is the owner's to see: the list too is no ANY read
                 ('GET', '/demo/reviewers'): OWNER, ('POST', '/demo/reviewers'): OWNER,
                 ('POST', '/demo/reviewers/{id}/projects'): OWNER,

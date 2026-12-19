@@ -4290,7 +4290,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/coordinators/start", {"repo": "C", "account": "1"}]])
         self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
-    def test_an_unstarted_account_pick_survives_a_lock_redraw(self):
+    def test_an_unstarted_account_pick_survives_a_settings_redraw(self):
         coords = dict(coordinators_answer(), accounts=[{"n": "1", "signed_in": True, "plain_trusted": True},
                                                        {"n": "3", "signed_in": True, "plain_trusted": True}])
         src = """
@@ -4301,7 +4301,7 @@ class SettingsTest(unittest.TestCase):
             await start(); await visible(true);
             const s = $("#set-start-C-account"); s.value = "1"; await fire(s, "change");
             const p = $("#set-plain-account"); p.value = "3"; await fire(p, "change");
-            lockMoved();
+            render();
             return { start: $("#set-start-C-account").value, plain: $("#set-plain-account").value,
                      fresh: $("#set-start-C-account") !== s };
         """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
@@ -4338,7 +4338,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/coordinators/plain", {"account": "3"}]])
         self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
-    def test_no_trusted_account_a_queued_start_or_no_lock_write_disables_the_plain_start(self):
+    def test_no_trusted_account_or_a_queued_start_disables_the_plain_start_and_lock_writes_do_not(self):
         trusted = [{"n": "1", "signed_in": True, "plain_trusted": True}]
         weak = dict(lock_view(1), writes={"lock": False, "strong": False, "why": "only the owner logged in through Access"})
         for accounts, queued, lock in (([{"n": "1", "signed_in": True, "plain_trusted": False}], False, lock_view(1)),
@@ -4355,9 +4355,9 @@ class SettingsTest(unittest.TestCase):
             """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
                 "LOCK", json.dumps(lock))
             got = dom(src, snapshot(), hash="#settings")
-            self.assertTrue(got["off"], accounts)
+            self.assertEqual(got["off"], lock is not weak, (accounts, queued))     # the route is the owner's: no lock gate
             self.assertEqual(got["label"], "Queued" if queued else "Start")
-            self.assertEqual(got["closed"], "Read only: only the owner logged in through Access" if lock is weak else None)
+            self.assertIsNone(got["closed"])
 
     def test_a_mode_change_pins_its_version_and_a_conflict_is_said_inline(self):
         got = self.run_page("""

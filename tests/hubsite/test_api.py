@@ -3549,19 +3549,19 @@ class CoordinatorsTest(ApiCase):
         self.api.plain_start = None
         self.refused('unavailable', 'account', 'POST', '/coordinators/plain', OWNER, {'account': '1'}, via='web')
 
-    def test_a_plain_start_is_queued_by_the_local_and_the_strong_owner_only(self):
+    def test_a_plain_start_is_queued_by_the_owner_here_and_through_the_tunnel(self):
         plains = []
         self.api.plain_start = plains.append
         self.assertEqual(self.ok('POST', '/coordinators/plain', OWNER, {'account': 1}, via='web'),
                          {'queued': True, 'account': '1', 'revision': mock.ANY})
-        self.refused('forbidden', 'role', 'POST', '/coordinators/plain', OWNER, {'account': '1'}, via='tunnel')
+        self.ok('POST', '/coordinators/plain', OWNER, {'account': '1'}, via='tunnel')
         self.refused('forbidden', 'role', 'POST', '/coordinators/plain', AGENT, {'account': '1'}, via='web')
         self.ok('POST', '/coordinators/plain', OWNER, {'account': '1'}, via='tunnel', strong=True, agent_words=True)
-        self.assertEqual(plains, ['1', '1'])
+        self.assertEqual(plains, ['1', '1', '1'])
         for body in ({'account': 'auto'}, {'account': '3'}, {'account': True}, {}):
             with self.subTest(body=body):
                 self.refused('invalid', 'account', 'POST', '/coordinators/plain', OWNER, body, via='web')
-        self.assertEqual(plains, ['1', '1'])
+        self.assertEqual(plains, ['1', '1', '1'])
 
     def test_the_list_gives_the_plain_start_state(self):
         line = 'refused: %s' % os.path.join('Q:' + os.sep, 'cfg', '.claude.json')

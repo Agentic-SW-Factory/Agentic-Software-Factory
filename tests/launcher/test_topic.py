@@ -132,9 +132,16 @@ class Plain(Base):
 
     def test_an_untrusted_account_is_refused_before_anything_is_made(self):
         fakes.trust(self.h.accounts['1'][0])
-        self.refused('account 1 does not trust %s' % self.folder)
+        cfg = os.path.join(self.h.accounts['1'][0], '.claude.json')
+        with open(cfg, 'rb') as f:
+            before = f.read()
+        e = self.refused('account 1 does not trust %s' % self.folder)
+        self.assertIn('have the kit write it once: %s (a dry run; add --apply)' % start.plain_trust_cmd('1'), str(e))
+        self.assertIn('machine_setup.py" --plain-trust 1', start.plain_trust_cmd('1'))
         self.refused('account 1 does not trust', plan=True)
         self.assertFalse(os.path.exists(self.temp))
+        with open(cfg, 'rb') as f:
+            self.assertEqual(f.read(), before)
 
     def test_auto_or_no_account_is_refused(self):
         for account in ('auto', '', None):
