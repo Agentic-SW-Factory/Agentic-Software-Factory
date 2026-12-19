@@ -37,11 +37,11 @@ class Base(unittest.TestCase):
     def allowed(self, d):
         self.assertIsNone(d, d and d.reason)
 
-    def backslash_named(self, d, rule=None):
+    def backslash_named(self, d, rule):
         """A .NET `<wt>\\x` is the worktree's file on Windows; on Linux its `\\` is a name's character,
-        so the file `wt\\x` in the main checkout's worktrees folder: outside a jailed session's
-        worktree (`rule`), and allowed from the main checkout as `<wt>/x` is (no `rule`)."""
-        return self.allowed(d) if WINDOWS or rule is None else self.denied(d, rule)
+        so the file `wt\\x` in the main checkout's worktrees folder, refused under `rule`: write-jail
+        for a jailed worktree session, main-checkout from the main checkout."""
+        return self.allowed(d) if WINDOWS else self.denied(d, rule)
 
 
 class Relative(Base):
@@ -108,7 +108,7 @@ class Absolute(Base):
                      "$s = [IO.StreamWriter]::new('{wt}{sep}x.txt')"):
             with self.subTest(text=text):
                 self.allowed(self.run_ps(text, cwd=self.w.main))
-        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", cwd=self.w.main))
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", cwd=self.w.main), 'main-checkout')
 
     def test_into_the_main_checkout_from_a_worktree(self):
         d = self.denied(self.run_ps("[IO.File]::WriteAllText('{main}{sep}x.txt', 'y')"), 'main-checkout')
