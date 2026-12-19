@@ -1,10 +1,11 @@
 """The text of the land permission rules, and a reference matcher for them (docs/allow-rules.md).
 
-  allow_lines(kit, repo)         one PowerShell allow per spelling: the two script spellings and
-                                 the kit command's `kit land`
-  deny_lines(kit, repo)          a second -C, --log-dir, a bare --, and each shell metacharacter,
-                                 after each spelling (the kit command's also cmd's `^` and `!`)
-  decide(lines, shell, command)  'allow', 'deny' or None under the matching model in the doc
+  allow_lines(kit, repo)           one PowerShell allow per spelling: each script spelling run
+                                   by `python` (ALLOW_PYTHONS), and the kit command's `kit land`
+  deny_lines(kit, repo, pythons)   per shell and spelling (each script spelling run by each word
+                                   of `pythons`, then `kit land`): a second -C, --log-dir, a bare
+                                   --, and each shell metacharacter; `kit land` also cmd's ^ ! )
+  decide(lines, shell, command)    'allow', 'deny' or None under the matching model in the doc
 
 `decide` is a model of Claude Code's documented rule matching, written so the tests can pin what
 each line lets through. It is a test oracle, not Claude Code: where Claude Code's own behaviour is
@@ -17,6 +18,9 @@ SHELLS = ('Bash', 'PowerShell')
 # deny cannot name a literal `*`, so no deny set closes a second -C there. PowerShell and Python do
 # not glob arguments on Windows. Both shells get the deny lines.
 ALLOW_SHELLS = ('PowerShell',)
+# The interpreter word of the script spellings' allow lines. The deny lines take theirs from the
+# caller (tools/allow_rules.py: `python`, and `python3` on Linux).
+ALLOW_PYTHONS = ('python',)
 SCRIPT = 'tools/land.py'
 # The kit command's spelling of the same land.py (tools/kit.py): it names no export folder, so its
 # lines outlive a plugin refresh. One allow line, the script lines' denies, and cmd's own besides.
@@ -68,25 +72,27 @@ def scripts(kit):
     return (path, '"%s"' % path)
 
 
-def commands(kit):
-    """The spellings of the land command the lines name: each script spelling run by python, then
-    the kit command."""
-    return tuple('python %s' % script for script in scripts(kit)) + (KIT_COMMAND,)
+def commands(kit, pythons):
+    """The spellings of the land command the lines name: each script spelling run by each
+    interpreter word of `pythons`, in order, then the kit command."""
+    return (tuple('%s %s' % (word, script) for word in pythons for script in scripts(kit))
+            + (KIT_COMMAND,))
 
 
 def allow_lines(kit, repo):
     """The allow rules: for each allowed shell and spelling, the plain submit."""
     return ['%s(%s -C %s * --expect-tip * --submit)' % (shell, command, repo)
-            for shell in ALLOW_SHELLS for command in commands(kit)]
+            for shell in ALLOW_SHELLS for command in commands(kit, ALLOW_PYTHONS)]
 
 
-def deny_lines(kit, repo):
-    """The deny rules, for each shell and spelling: a -C after the first (spaced, or any text -C past
-    the fixed `-C <repo>` prefix), --log-dir by its shortest prefix, a bare `--`, and each
-    metacharacter; the kit command's also CMD_CHARS."""
+def deny_lines(kit, repo, pythons):
+    """The deny rules, for each shell and spelling (`pythons`: the interpreter words of the script
+    spellings): a -C after the first (spaced, or any text -C past the fixed `-C <repo>` prefix),
+    --log-dir by its shortest prefix, a bare `--`, and each metacharacter; the kit command's also
+    CMD_CHARS."""
     out = []
     for shell in SHELLS:
-        for command in commands(kit):
+        for command in commands(kit, pythons):
             chars = METACHARS + (CMD_CHARS if command == KIT_COMMAND else ())
             out.append('%s(%s * -C*)' % (shell, command))
             out.append('%s(%s -C %s *-C*)' % (shell, command, repo))
