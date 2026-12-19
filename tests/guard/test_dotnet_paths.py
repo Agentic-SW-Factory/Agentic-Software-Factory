@@ -6,12 +6,12 @@ computed target is, and any other path (driveless, a share, one the guard does n
 placed, so it is refused outside a worktree; reads are left alone.
 
 A row's `{sep}` is the platform's separator (`\\` on Windows, so its text there is as before): a .NET
-path on Linux is separated by `/` only."""
+path on Linux is separated by `/` only, so a `\\` row's verdict is the platform's (backslash_named)."""
 import os
 import unittest
 
 from kitlib.guard import context
-from tests.platforms import windows_only
+from tests.platforms import WINDOWS, windows_only
 
 from . import world as W
 from .claudehost import decide
@@ -36,6 +36,12 @@ class Base(unittest.TestCase):
 
     def allowed(self, d):
         self.assertIsNone(d, d and d.reason)
+
+    def backslash_named(self, d, rule):
+        """A .NET `<wt>\\x` is the worktree's file on Windows; on Linux its `\\` is a name's character,
+        so the file `wt\\x` in the main checkout's worktrees folder, refused under `rule`: main-checkout
+        for an agent session, write-jail for a main role that may edit the main checkout."""
+        return self.allowed(d) if WINDOWS else self.denied(d, rule)
 
 
 class Relative(Base):
@@ -77,7 +83,10 @@ class Relative(Base):
 
     def test_a_jailed_main_session_in_its_worktree(self):
         self.denied(self.run_ps("[IO.File]::WriteAllText('x.txt', 'y')", env=COORDINATOR, sub=False), 'write-jail')
-        self.allowed(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", env=COORDINATOR, sub=False))
+        self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')", env=COORDINATOR, sub=False))
+        # a main role may edit the main checkout: its only root is the worktree
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", env=COORDINATOR, sub=False),
+                             'write-jail')
 
     def test_the_owners_own_session_is_not_judged(self):
         self.allowed(self.run_ps("[IO.File]::WriteAllText('x.txt', 'y')", sub=False))
@@ -89,8 +98,9 @@ class Absolute(Base):
     directory the line runs in."""
 
     def test_into_the_worktree(self):
-        self.allowed(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"))
+        self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')"))
         self.allowed(self.run_ps("[IO.File]::WriteAllText(\"{wt}/x.txt\", 'y')"))
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')"), 'main-checkout')
 
     def test_net_literal_worktree_path_from_main_cwd_passes(self):
         for text in ("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')", "[IO.Directory]::CreateDirectory('{wt}{sep}d')",
@@ -98,6 +108,7 @@ class Absolute(Base):
                      "$s = [IO.StreamWriter]::new('{wt}{sep}x.txt')"):
             with self.subTest(text=text):
                 self.allowed(self.run_ps(text, cwd=self.w.main))
+        self.backslash_named(self.run_ps(r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", cwd=self.w.main), 'main-checkout')
 
     def test_into_the_main_checkout_from_a_worktree(self):
         d = self.denied(self.run_ps("[IO.File]::WriteAllText('{main}{sep}x.txt', 'y')"), 'main-checkout')
@@ -117,7 +128,8 @@ class Absolute(Base):
         self.denied(self.run_ps("[IO.File]::Move('{main}{sep}a.txt', '{wt}{sep}b.txt')"), 'main-checkout')
 
     def test_replace_with_no_backup(self):
-        self.allowed(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"))
+        self.allowed(self.run_ps("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', $null)"))
+        self.backslash_named(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"), 'main-checkout')
 
 
 class Reads(Base):
@@ -171,14 +183,16 @@ class MoreWriters(Base):
     them (and, relative, refused for an agent session: rules.net_process_dir)."""
 
     TEXTS = ("[IO.File]::OpenWrite('x.txt')", "[IO.File]::Open('x.txt', 'Create')",
-             r"[IO.File]::Move('{wt}\a.txt', 'b.txt')")
+             "[IO.File]::Move('{wt}{sep}a.txt', 'b.txt')")
 
     def test_from_a_worktree(self):
         for text in self.TEXTS:
             with self.subTest(text=text):
                 self.denied(self.run_ps(text), 'write-jail')
                 self.allowed(self.run_ps(text, sub=False))
-                self.allowed(self.run_ps(text.replace("'x.txt'", r"'{wt}\x.txt'").replace("'b.txt'", r"'{wt}\b.txt'")))
+                self.allowed(self.run_ps(text.replace("'x.txt'", "'{wt}{sep}x.txt'").replace("'b.txt'", "'{wt}{sep}b.txt'")))
+        # Move writes its source too
+        self.backslash_named(self.run_ps(r"[IO.File]::Move('{wt}\a.txt', '{wt}\b.txt')"), 'main-checkout')
 
     def test_from_the_main_checkout(self):
         for text in self.TEXTS:
@@ -187,11 +201,11 @@ class MoreWriters(Base):
 
 
 # Calls whose arguments the guard's parse loses its place in, so it would read a decoy literal
-# ('{wt}\ok') where .NET writes the main checkout: a " inside $(...) in a double-quoted string, a
+# ('{wt}{sep}ok') where .NET writes the main checkout: a " inside $(...) in a double-quoted string, a
 # smart quote that PowerShell closes with a plain ', and a here-string.
-DESYNC = ('[IO.File]::Copy("{wt}\\s.txt$(if(0){{", \'{wt}\\ok\')"}})", \'{main}\\x\')',
-          '[IO.File]::Copy(‘{wt}\\s.txt\' + \', "{wt}\\ok")\'.Substring(0,0), \'{main}\\x\')',
-          '[IO.File]::Copy(@"\nx", \'{wt}\\ok\') + ("\n"@, \'{main}\\x\')')
+DESYNC = ('[IO.File]::Copy("{wt}{sep}s.txt$(if(0){{", \'{wt}{sep}ok\')"}})", \'{main}\\x\')',
+          '[IO.File]::Copy(‘{wt}{sep}s.txt\' + \', "{wt}{sep}ok")\'.Substring(0,0), \'{main}\\x\')',
+          '[IO.File]::Copy(@"\nx", \'{wt}{sep}ok\') + ("\n"@, \'{main}\\x\')')
 
 
 class LostPlace(Base):
@@ -203,11 +217,11 @@ class LostPlace(Base):
                 self.denied(self.run_ps(text, cwd=self.w.main), 'unplaced')
 
     def test_a_comment_and_a_braced_variable(self):
-        for text in ('[IO.File]::Copy(\'{wt}\\s.txt\' <#, \'{wt}\\ok\'\n, #> \'{main}\\x\')',
-                     '[IO.File]::Copy("{wt}\\s.txt${{a", \'{wt}\\ok\', "}}", \'{main}\\x\')',
+        for text in ('[IO.File]::Copy(\'{wt}{sep}s.txt\' <#, \'{wt}{sep}ok\'\n, #> \'{main}\\x\')',
+                     '[IO.File]::Copy("{wt}{sep}s.txt${{a", \'{wt}{sep}ok\', "}}", \'{main}\\x\')',
                      # no " at all: PowerShell reads ${a'} and ${b'} as variables, so it copies
                      # to '{main}\x'; a ' inside them opens a string to the parse
-                     "[IO.File]::Copy(${{a'}}, '{main}\\x' + ${{b'}}, '{wt}\\ok')"):
+                     "[IO.File]::Copy(${{a'}}, '{main}\\x' + ${{b'}}, '{wt}{sep}ok')"):
             with self.subTest(text=text):
                 self.denied(self.run_ps(text, cwd=self.w.main), 'unplaced')
 

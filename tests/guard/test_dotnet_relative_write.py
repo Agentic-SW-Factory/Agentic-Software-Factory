@@ -46,7 +46,7 @@ class Relative(Base):
     RELATIVE = ("[IO.File]::WriteAllText('x.txt', 'y')", "[IO.File]::WriteAllLines('x.txt', $lines)",
                 "[IO.File]::WriteAllBytes('x.bin', $b)", "[IO.File]::AppendAllText('x.txt', 'y')",
                 "[IO.File]::Create('x.txt').Close()", r"[IO.File]::Copy('{wt}\a.txt', 'b.txt')",
-                r"[IO.File]::Move('{wt}\a.txt', 'b.txt')", "[IO.File]::Delete('x.txt')",
+                "[IO.File]::Move('{wt}{sep}a.txt', 'b.txt')", "[IO.File]::Delete('x.txt')",
                 "[IO.Directory]::CreateDirectory('d')", "[System.IO.Directory]::Delete('d', $true)",
                 "[System.IO.File]::WriteAllText('sub/x.txt', 'y')", "$s = [IO.StreamWriter]::new('x.txt')")
 

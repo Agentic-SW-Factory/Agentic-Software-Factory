@@ -319,7 +319,7 @@ def word_reaches(ctx, w, where, shell, into=None):
         p = None
     if not p:
         return None
-    for t in rules.into_folder(p, w, into, where, ctx.home):
+    for t in rules.into_folder(p, w, into, where, ctx.home, shell):
         f = reaches(ctx, t)
         if f is not None:
             return f

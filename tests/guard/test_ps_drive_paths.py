@@ -904,6 +904,9 @@ class ResolvePath(unittest.TestCase):
                 # a drive and a colon on Windows; on Linux a name in the location
                 self.assertEqual(sh.resolve_path('C::x', self.CWD, shell), None if WINDOWS else self.in_cwd('C::x'))
                 self.assertEqual(sh.resolve_path(self.ABS, self.CWD, shell), self.ABS)
+                # a folder on Windows; on Linux one name, `\` and all
+                self.assertEqual(sh.resolve_path('sub\\x', self.CWD, shell),
+                                 self.in_cwd('sub', 'x') if WINDOWS else self.in_cwd('sub\\x'))
 
     def test_powershell(self):
         cases = {
@@ -931,6 +934,11 @@ class ResolvePath(unittest.TestCase):
             '\\Microsoft.PowerShell.Core\\FileSystem::' + self.ABS: self.ABS,
             '\\FileSystem::x.txt': self.in_cwd('x.txt'),
             '\\Registry::HKCU\\x': None,
+            # PowerShell's `\` separates folders on Linux too
+            'sub\\x.txt': self.in_cwd('sub', 'x.txt'),
+            '..\\x.txt': os.sep.join((os.path.dirname(self.CWD), 'x.txt')),
+            '.\\a:b': self.in_cwd('a:b'),
+            'FileSystem::' + self.ABS.replace('/', '\\'): self.ABS,
         }
         for text, want in cases.items():
             with self.subTest(text):
@@ -958,11 +966,16 @@ class ResolvePath(unittest.TestCase):
                 self.assertTrue(sh.ps_unplaceable(text))
         # a relative FileSystem:: path is read from the location (B17, cut)
         for text in ('', 'C:\\x', 'C:x', 'x.txt', '.\\a:b', '\\\\srv\\s', '//srv/s',
-                     'FileSystem::C:\\x', 'Microsoft.PowerShell.Core\\FileSystem::\\\\srv\\s',
-                     '\\FileSystem::C:\\x', '.\\x.txt::$DATA', '..\\x.txt::$DATA',
+                     'Microsoft.PowerShell.Core\\FileSystem::\\\\srv\\s',
+                     '.\\x.txt::$DATA', '..\\x.txt::$DATA',
                      'FileSystem::rel', '\\FileSystem::rel'):
             with self.subTest(text):
                 self.assertFalse(sh.ps_unplaceable(text))
+        # a drive path on Windows; on Linux no absolute path, and refused as a drive-relative one
+        # would be (the stricter side; pwsh reads it as the relative C:/x)
+        for text in ('FileSystem::C:\\x', '\\FileSystem::C:\\x'):
+            with self.subTest(text):
+                self.assertEqual(sh.ps_unplaceable(text), not WINDOWS)
 
 
 setUpModule = W.deny_softened           # these pin what the guard cannot place and the dropped rules (world.deny_softened)

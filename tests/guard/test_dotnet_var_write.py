@@ -6,10 +6,12 @@ relative path against the process's working directory, the main checkout, and wr
 the guard only warned (rules.ps_drive_jail under unplaced, whose default mode is warn). The owner's
 own session is not refused. A literal relative path is rules.net_process_dir's
 (test_dotnet_relative_write.py)."""
+import os
 import unittest
 
 from kitlib import guard
 from kitlib.guard import context
+from tests.platforms import WINDOWS
 
 from . import world as W
 from .claudehost import action
@@ -27,8 +29,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self.w.cleanup)
 
     def decide(self, t, cwd=None, env=None, sub=True, agent_type='docs-writer'):
-        payload = W.event('PowerShell', {'command': t.format(main=self.w.main, wt=self.w.wt), 'description': 'test'},
-                          cwd or self.w.wt, sub, agent_type=agent_type)
+        # `{sep}` is the platform's separator: a .NET path on Linux is separated by `/` only
+        payload = W.event('PowerShell', {'command': t.format(main=self.w.main, wt=self.w.wt, sep=os.sep),
+                                         'description': 'test'}, cwd or self.w.wt, sub, agent_type=agent_type)
         return guard.decide(action(payload), self.w.ctx(environ=env or {}))
 
     def denied(self, d):
@@ -80,7 +83,10 @@ class OtherComputedPaths(Base):
                 self.assertNotEqual(self.decide(t, cwd=self.w.main, sub=False).verdict, 'deny')
 
     def test_a_computed_source_with_a_literal_destination_passes(self):
-        self.assertEqual(self.decide("[IO.File]::Copy($p, '{wt}\\b.txt')").verdict, 'allow')
+        self.assertEqual(self.decide("[IO.File]::Copy($p, '{wt}{sep}b.txt')").verdict, 'allow')
+        # on Linux a .NET `\` is a name's character: the file `wt\b.txt` in the main checkout's worktrees folder
+        d = self.decide("[IO.File]::Copy($p, '{wt}\\b.txt')")
+        self.assertEqual((d.verdict, d.rule), ('allow', '') if WINDOWS else ('deny', 'main-checkout'), d.reason)
 
 
 if __name__ == '__main__':

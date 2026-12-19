@@ -188,16 +188,20 @@ class World(object):
 
     def classify(self, path):
         p = os.path.normcase(os.path.abspath(path))
-        nc = os.path.normcase
-        if p.startswith(nc(self.wt)):
+
+        def under(root):
+            # the folder or a path in it, as git reads it: `<wt>\x` on Linux is a name beside wt
+            root = os.path.normcase(root)
+            return p == root or p.startswith(root.rstrip(os.sep) + os.sep)
+        if under(self.wt):
             return repo.Place(repo.LINKED, self.wt, '', os.path.join(self.main, '.git', 'worktrees', 'wt'),
                               os.path.join(self.main, '.git'))
-        if p.startswith(nc(self.data)):
+        if under(self.data):
             return repo.Place(repo.LINKED, self.data, '', self.data_git_dir, os.path.join(self.main, '.git'))
-        if p.startswith(nc(self.main)):
+        if under(self.main):
             git = os.path.join(self.main, '.git')
             return repo.Place(repo.MAIN, self.main, '', git, git)
-        if p.startswith(nc(self.unknown)):
+        if under(self.unknown):
             return repo.Place(repo.UNKNOWN, None, 'git did not answer: timed out', None, None)
         return repo.Place(repo.NONE, None, 'not a git repository', None, None)
 
