@@ -62,7 +62,7 @@ it was and is proved with the existing Windows suite.
 
 Each is a manual run on a Linux machine (the reference VM below) until CI covers it:
 
-- The Linux CI leg (slice 17, KIT-LINUX-CI-LIVE-PROOF), unproven until it runs: on the owner's runner, a pushed tip's
+- The Linux CI leg (slice 17), unproven until the owner's runner exists: there, a pushed tip's
   `linux` job is green on the baseline, its containment line names the tier, its leftovers step
   finds none; a throwaway branch with one failing test goes red with `NEW FAILURE:` and never
   lands.
