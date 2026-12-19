@@ -1,7 +1,7 @@
 # What ships
 
 Everything below lives only in the kit. Claude accounts and repositories point at the kit and
-never copy it. `tests/skills`, `tests/templates` and `tests/knowledge` scrub every shipped text
+never copy it. `tests/skills` and `tests/templates` scrub every shipped text
 file for ruling ids, repository names, user paths and the owner's name.
 
 ## The built-in scrub
@@ -68,9 +68,11 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 `pm-kit-creative`, installed from the same export and marketplace (docs/content.md "Packs"); a
 repository's `.kit.json` `packs.creative: false` starts its launched sessions without it.
 
-- **Skills** (placed under the pack root by the export, from `content/packs/creative/skills/`): specialty-3d-assets,
+- **Skills** (placed under the pack root by the export, from the pack repository's `content/packs/creative/skills/`, laid over the kit): specialty-3d-assets,
   specialty-art-critique, specialty-rigging, specialty-sound, specialty-tech-art.
-- **Blender MCP server** (`mcp/blender_server.py`, docs/blender-mcp.md).
+- **Blender MCP server** (`mcp/blender_server.py`, the pack repository's docs/blender-mcp.md).
+- **Knowledge** (`knowledge/asset-generation`, from the pack repository): README, BEST_PRACTICES,
+  MODELS and LIBRARY.
 
 ## Stack templates (`templates/`)
 
@@ -113,12 +115,6 @@ repository's `.kit.json` `packs.creative: false` starts its launched sessions wi
   session folders, set by `agent_temp_sweep` in the machine config (docs/kit-json.md). It never
   removes a `*-coordinator`, `*-consultant` or `shared` folder, whatever `keep` says (`BUILT_IN_KEEP`; the first two
   hold a coordinator's state note and a consultant's notes, docs/launcher.md "Start").
-
-## Knowledge (`knowledge/asset-generation`)
-
-README, BEST_PRACTICES, MODELS and LIBRARY. No session log and no samples: each repository records its
-sessions where its profile's **Art** or **Audio** section says (the template's default: the creative library's lessons, LIBRARY.md, else
-`docs/ops/assets.md`), and lessons that hold up go into BEST_PRACTICES.
 
 ## Stays repo-local
 

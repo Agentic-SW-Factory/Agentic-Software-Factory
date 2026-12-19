@@ -126,7 +126,7 @@ A `settings.json` that is a symbolic link or has more than one hard link is refu
   - It runs unless the folder already has no inherited entries, no deny entries, and only SYSTEM, Administrators and the user with full control. Undo with `icacls <dir> /reset`.
   - An empty `USERDOMAIN` or `USERNAME` is refused. The parse reads English `icacls` output.
 - **Comfy lock tool.** The user environment variable `KIT_MACHINE_LOCK` = `<kit>\tools\machine_lock.py`.
-  - `optional/comfy/comfy_gen.py` otherwise looks for `tools/machine_lock.py` two folders above itself (`MACHINE_LOCK_TOOL`). Run from the kit that is the kit's own; run through a leftover `<config>/tools/comfy` link it is `<config>/tools/machine_lock.py`, which does not exist.
+  - `optional/comfy/comfy_gen.py` (the creative pack's, laid over the kit in the plugin export) otherwise looks for `tools/machine_lock.py` two folders above itself (`MACHINE_LOCK_TOOL`). Run from the kit that is the kit's own; run through a leftover `<config>/tools/comfy` link it is `<config>/tools/machine_lock.py`, which does not exist.
 
 ## Default mode
 

@@ -369,8 +369,8 @@ Per repository and per machine; each is the owner's to switch.
 Owner-run, once reviewed:
 1. Skills: enable the plugin so skills load from `content/skills` ("Plugin install (local marketplace)"; machine setup does it for every account). Remove each leftover per-skill link ("Existing installs"). Check with `ListSkills` that the skill names in docs/shipping.md appear once each.
 2. Statusline: point `statusLine.command` at `optional/usage/statusline-usage.ps1` in the kit checkout, and any scheduled call of `write-usage-status.ps1` at the kit's copy. Machine setup plans the re-point when the path names the older clone (`--old-kit`) or runs through a `tools` link (docs/machine-setup.md "Settings"). Confirm the line renders.
-3. Optional tools: point comfy, procwatch and usage entry points (shortcuts, scheduled tasks) at `optional/<name>` in the kit. Set env `PROCWATCH_PROTECT` for any extra processes procwatch must spare (the repo's live servers) and `KIT_MACHINE_LOCK` only if the lock tool is not the plugin's (`-OldKit` sets it; the default mode does not).
-4. Knowledge: an account's own asset-generation folder is noted and left (docs/machine-setup.md "Links"). Its LOG.md and samples are not in the kit, so move what is worth keeping before removing it.
+3. Optional tools: point procwatch and usage entry points (shortcuts, scheduled tasks) at `optional/<name>` in the kit, and comfy's at the export's `optional/comfy` (the creative pack's, laid over the kit). Set env `PROCWATCH_PROTECT` for any extra processes procwatch must spare (the repo's live servers) and `KIT_MACHINE_LOCK` only if the lock tool is not the plugin's (`-OldKit` sets it; the default mode does not).
+4. Knowledge: an account's own asset-generation folder is noted and left (docs/machine-setup.md "Links"). Its LOG.md and samples are in neither the kit nor the pack repository, so move what is worth keeping before removing it.
 5. Repo-local skills (a model training skill, worktree-start) stay in their repo's `.claude/skills`.
 
 ### Ported repo tools
@@ -440,33 +440,33 @@ with the owner, so no config edit is needed.
 
 ## Moving the creative pack to its own repository
 
-The creative pack (docs/content.md "Packs") moves to a repository of its own in the org, at the
-kit's paths, and the machine's creative library to a Git LFS asset repository. The kit keeps
-`content/packs.json`, the pack's `interface.json` and the rendered pack plugin; the plugin export
-lays the pack's pushed main over pushed kit main (docs/plugin-source.md "Packs from their own
-repository"). Every owner step waits for the owner's typed go; no agent creates a repository or
-changes an account, org or machine setting. The coordinator holds the pack's paths in the kit from
-step 3 until the kit stops carrying the pack's files. In order, after the kit release that knows
-`plugin_packs` lands:
+The creative pack (docs/content.md "Packs") moved to a repository of its own in the org,
+pm-kit-creative, at the kit's paths, and the kit no longer carries its files; the machine's
+creative library moves to a Git LFS asset repository. The kit keeps `content/packs.json`, the
+pack's `interface.json` and the rendered pack plugin; the plugin export lays the pack's pushed main
+over pushed kit main (docs/plugin-source.md "Packs from their own repository"). Every owner step
+waits for the owner's typed go; no agent creates a repository or changes an account, org or machine
+setting. Steps 1 to 7 are done on this machine; another machine needs only step 9. The steps, in
+order, after the kit release that knows `plugin_packs` landed:
 
-1. **The owner creates the empty pack repository and the empty asset repository** in the org (no
-   README or licence), and checks the org's LFS storage and bandwidth allowance.
-2. **The owner runs `git lfs install`** on each machine that will hold assets.
-3. **The owner names the durable path of the pack's main checkout**, beside the other repository
-   checkouts and never in a temp folder, and runs the export script into it, or tells an agent to:
-   creating that clone is the owner's step. The script records the kit commit of the pack's tip
+1. **The owner created the empty pack repository and the empty asset repository** in the org (no
+   README or licence), and checked the org's LFS storage and bandwidth allowance.
+2. **The owner ran `git lfs install`** on each machine that will hold assets.
+3. **The owner named the durable path of the pack's main checkout**, beside the other repository
+   checkouts and never in a temp folder, and ran the export script into it, or told an agent to:
+   creating that clone is the owner's step. The script recorded the kit commit of the pack's tip
    in its `Kit-commit` trailer.
-4. **In the pack clone the owner runs `git remote add origin <url>`, then `git push -u origin
-   main`.** An agent then checks `git ls-remote origin` (read only).
-5. **The kit is installed in the pack repository** ("Steps") and its `.kit.json` committed with
-   the gate step; an agent's first pack branch adds the test runner and profile, and its gate
-   passes.
-6. **The owner answers who reviews pack landings.** With the key set, the pack's pushed main runs
+4. **In the pack clone the owner ran `git remote add origin <url>`, then `git push -u origin
+   main`.** An agent then checked `git ls-remote origin` (read only).
+5. **The kit was installed in the pack repository** ("Steps") and its `.kit.json` committed with
+   the gate step; an agent's first pack branch added the test runner and profile, and its gate
+   passed.
+6. **The owner answered who reviews pack landings.** With the key set, the pack's pushed main runs
    in every session on the machine (its MCP servers, scripts and skills) from the next refresh,
    as kit main does. Recommended: the kit coordinator coordinates the pack repository too, with
    the kit's review rules on every pack landing.
-7. **The owner sets the key.** First, checks:
-   - `git diff <Kit-commit>..origin/main -- <pack paths>` in the kit is empty;
+7. **The owner set the key.** First, checks:
+   - each pack path the kit changed since `Kit-commit` is equal in pack origin/main;
    - no copy in use predates the key: `python <kit>/tools/hub.py setup --check` finds every copy
      ready for `plugin_packs`, the Codex cache version (`<CODEX_HOME>/plugins/cache/pm-kit/pm-kit/<version>`)
      is at or past the release that knows it, and a day has passed since the first refresh to that
@@ -485,6 +485,6 @@ step 3 until the kit stops carrying the pack's files. In order, after the kit re
    and pushes the library. A moved path changes each repository's `.kit.json` `guard.data_roots`
    entry. Agents still only add files; the owner commits and pushes. This step does not wait on
    the others.
-9. **After the kit stops carrying the pack's files**, sessions on an old plugin copy are restarted,
-   keeping their key. Each other machine clones the pack and sets its own `plugin_packs`, or
+9. **Now that the kit no longer carries the pack's files**, sessions on an old plugin copy are
+   restarted, keeping their key. Each other machine clones the pack and sets its own `plugin_packs`, or
    stays without the pack.

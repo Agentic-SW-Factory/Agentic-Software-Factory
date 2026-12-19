@@ -58,8 +58,6 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/mcp-port.md` | the kit's tools as MCP servers: servers, caller identity per host, per-role grants, follow-ups | porting a tool to MCP, a role's MCP grant | kw: mcp-port, mcp, grants, identity
 - `docs/hub-remote-access.md` | Hub remote access | reaching the hub from a phone | kw: hub, remote-access, tunnel, cloudflared
 - `docs/demo-remote-access.md` | Demo remote access: the demo portal to reviewers through its own tunnel and Access application | opening the demo to a reviewer | kw: demo, remote-access, reviewers, tunnel, cloudflared, access
-- `docs/blender-mcp.md` | Blender MCP bridge: a live headless Blender per agent, booked through the machine lock, through the pinned Blender Lab MCP add-on | inspecting or rendering a scene from an agent | kw: blender-mcp, blender, mcp, render
-- `docs/comfy-mcp.md` | ComfyUI MCP server: comfy_gen.py's commands as MCP tools, each generation booked through the machine lock | generating images, 3D or music from an agent | kw: comfy-mcp, comfy, comfyui, mcp, generation
 - `docs/backlog.md` | backlog.py | reading or changing backlog records | kw: backlog
 - `docs/backlog-store.md` | backlog store design | changing the store | kw: backlog-store, store
 - `docs/branch-overlap.md` | branch overlap: unmerged branches touching a file set | checking a sweep's exclusions | kw: branch_overlap, overlap
@@ -133,11 +131,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `templates/common/LEDGER.md` | starter rulings ledger | installing | kw: template, ledger
 - `templates/common/agent-profile.TEMPLATE.md` | starter agent profile | installing | kw: template, profile
 - `templates/common/coordinator-profile.TEMPLATE.md` | starter coordinator profile | installing | kw: template, coordinator
-- `knowledge/asset-generation/README.md` | asset generation knowledge base | generating assets | kw: asset-generation, knowledge
-- `knowledge/asset-generation/BEST_PRACTICES.md` | best practices | generating assets | kw: best-practices, assets
-- `knowledge/asset-generation/LIBRARY.md` | shared creative library: layout, entries, lessons | generating or reusing assets | kw: library, creative, lessons, assets
 - `docs/ops/assets.md` | this repo's asset lesson lines (the library fall-back while it has no data root) | after an art or asset session | kw: assets, lessons, critique, library, fall-back
-- `knowledge/asset-generation/MODELS.md` | approved models | picking a model | kw: models, assets
 
 ## Tools
 
