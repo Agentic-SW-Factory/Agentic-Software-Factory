@@ -4290,24 +4290,26 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/coordinators/start", {"repo": "C", "account": "1"}]])
         self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
-    def test_an_unstarted_account_pick_survives_a_settings_redraw(self):
+    def test_an_unstarted_account_pick_survives_a_saves_redraw(self):
         coords = dict(coordinators_answer(), accounts=[{"n": "1", "signed_in": True, "plain_trusted": True},
                                                        {"n": "3", "signed_in": True, "plain_trusted": True}])
         src = """
             const listed = SETS, coords = COORDS;
-            server.route = c => c.path === "/settings" ? { status: 200, body: listed }
+            server.route = c => c.path === "/settings" ? { status: 200, body: c.method === "GET" ? listed : { ok: true } }
               : c.path === "/lock/view" ? { status: 200, body: LOCK }
               : c.path === "/coordinators" ? { status: 200, body: coords } : undefined;
             await start(); await visible(true);
             const s = $("#set-start-C-account"); s.value = "1"; await fire(s, "change");
             const p = $("#set-plain-account"); p.value = "3"; await fire(p, "change");
-            render();
+            const m = $("#set-mode"); m.value = "normal"; await fire(m, "change");    // a save: read again, then redrawn
             return { start: $("#set-start-C-account").value, plain: $("#set-plain-account").value,
-                     fresh: $("#set-start-C-account") !== s };
+                     fresh: $("#set-start-C-account") !== s,
+                     saves: calls.filter(c => c.method === "POST" && c.path === "/settings").length };
         """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
             "LOCK", json.dumps(lock_view(1)))
         got = dom(src, snapshot(), hash="#settings")
-        self.assertTrue(got["fresh"], "the redraw built new selects")
+        self.assertEqual(got["saves"], 1)
+        self.assertTrue(got["fresh"], "the save's redraw built new selects")
         self.assertEqual((got["start"], got["plain"]), ("1", "3"))
 
     def test_a_plain_session_starts_on_a_trusted_account_only(self):
@@ -4350,14 +4352,12 @@ class SettingsTest(unittest.TestCase):
                   : c.path === "/lock/view" ? { status: 200, body: LOCK }
                   : c.path === "/coordinators" ? { status: 200, body: coords } : undefined;
                 await start(); await visible(true);
-                return { off: $("#set-plain-start").disabled, label: text($("#set-plain-start")),
-                         closed: $("#set-plain-closed") ? text($("#set-plain-closed")) : null };
+                return { off: $("#set-plain-start").disabled, label: text($("#set-plain-start")) };
             """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coords)).replace(
                 "LOCK", json.dumps(lock))
             got = dom(src, snapshot(), hash="#settings")
             self.assertEqual(got["off"], lock is not weak, (accounts, queued))     # the route is the owner's: no lock gate
             self.assertEqual(got["label"], "Queued" if queued else "Start")
-            self.assertIsNone(got["closed"])
 
     def test_a_mode_change_pins_its_version_and_a_conflict_is_said_inline(self):
         got = self.run_page("""

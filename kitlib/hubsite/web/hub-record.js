@@ -266,7 +266,7 @@
     const running = Array.isArray(c.running) ? c.running : [], queued = Array.isArray(c.queued) ? c.queued : [];
     const starter = r => {
       if (!r.repo || !r.key || !sets.coords) return null;
-      // the owner's pick is kept across a redraw (a lock change redraws Settings), as the plain start's is
+      // the owner's pick is kept across a redraw (each save or start reads Settings again and redraws it), as the plain start's is
       const picks = sets.startPicks || (sets.startPicks = {});
       const pick = el("select", {id: "set-start-" + r.repo + "-account", "aria-label": "Account to start " + r.repo + "'s coordinator on", disabled: !ready,
         onchange: e => { picks[r.repo] = e.target.value; }},

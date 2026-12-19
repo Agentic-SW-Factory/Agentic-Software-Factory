@@ -73,7 +73,8 @@ class Survey(Base):
         self.assertEqual(code, M.EXIT_OK, text)
         self.assertIn('plain-trust: DRY RUN', text)
         self.assertIn('projects["%s"].hasTrustDialogAccepted = true' % self.key, text)
-        self.assertIn('backup: .claude.json.machine-setup-', text)
+        self.assertIn('backed up first', text)
+        self.assertNotIn('.bak', text)                          # no backup name, nor restore line, before one is made
         self.assertIn('close every session on account 1 first', text)
         self.assertIn(start.plain_trust_cmd('1'), text)
         self.assertNotIn('fixture', text)                       # the file's other content is never printed
@@ -89,10 +90,41 @@ class Survey(Base):
         baks = [n for n in os.listdir(os.path.dirname(self.cfg)) if n.endswith('-plain-trust.bak')]
         self.assertEqual(len(baks), 1, baks)
         self.assertEqual(self.raw(os.path.join(os.path.dirname(self.cfg), baks[0])), before)
+        bak = os.path.join(os.path.dirname(self.cfg), baks[0])
+        self.assertIn('  backup: %s' % bak, lines)                # named once it is written
+        self.assertIn('  restore: copy "%s" over "%s"' % (bak, self.cfg), lines)
+        self.assertIn('plain-trust: made 1 change(s); a second run reports nothing to do', lines)
         self.assertTrue(self.trusted())
         code, lines = self.run_mode(apply=True)
         self.assertEqual(code, M.EXIT_OK)
         self.assertIn('plain-trust: nothing to do', lines)
+
+    def test_a_key_set_between_the_survey_and_the_write_is_no_change(self):
+        plan = trust.survey(trust.TrustContext('1', KIT, self.h.root))
+        self.write(self.cfg, dict(self.old, projects=dict(self.old['projects'], **{self.key: {'hasTrustDialogAccepted': True}})))
+        before = self.raw()
+        with mock.patch.object(trust, 'survey', return_value=plan):
+            code, lines = self.run_mode(apply=True)
+        text = '\n'.join(lines)
+        self.assertEqual(code, M.EXIT_OK, text)
+        self.assertNotIn('made 1 change(s)', text)
+        self.assertNotIn('done:', text)
+        self.assertNotIn('restore:', text)
+        self.assertIn('plain-trust: nothing to do', lines)
+        self.assertEqual(self.raw(), before)
+        self.assertEqual([n for n in os.listdir(os.path.dirname(self.cfg)) if n.endswith('.bak')], [])
+
+    def test_a_write_stopped_before_the_backup_names_no_restore(self):
+        plan = trust.survey(trust.TrustContext('1', KIT, self.h.root))
+        with open(self.cfg, 'w') as f:
+            f.write('{not json')
+        with mock.patch.object(trust, 'survey', return_value=plan):
+            code, lines = self.run_mode(apply=True)
+        text = '\n'.join(lines)
+        self.assertEqual(code, M.EXIT_REFUSED, text)
+        self.assertIn('plain-trust: STOPPED at', text)
+        self.assertNotIn('restore:', text)
+        self.assertEqual([n for n in os.listdir(os.path.dirname(self.cfg)) if n.endswith('.bak')], [])
 
     def test_the_default_account_writes_the_homes_file(self):
         default = os.path.join(self.h.root, '.claude')

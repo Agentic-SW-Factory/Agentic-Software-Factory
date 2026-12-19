@@ -175,7 +175,9 @@ def run(ctx, apply=False, out=None):
 
 
 def _carry_out(name, plan, apply, emit, lines):
-    """Print `plan` and, with `apply`, make its changes in order: (exit code, lines)."""
+    """Print `plan` and, with `apply`, make its changes in order: (exit code, lines). A change whose
+    `do` returns a Report marked `unchanged` found nothing left to do when it ran: its lines are
+    printed and it is not counted as made."""
     emit(*plan.lines())
     if plan.refusals:
         emit(*['%s: REFUSED - %s' % (name, r) for r in plan.refusals])
@@ -200,10 +202,16 @@ def _carry_out(name, plan, apply, emit, lines):
             if not isinstance(e, Exception):                         # Ctrl+C, exit: report, then go on
                 raise
             return EXIT_REFUSED, lines
-        done.append(c.text)
         if isinstance(said, Report):                                 # a change's own report lines
             emit(*['  ' + l for l in said])
+        if getattr(said, 'unchanged', False):                        # nothing left to do by the time it ran
+            emit('not needed: %s' % c.text)
+            continue
+        done.append(c.text)
         emit('done: %s' % c.text)
+    if not done:
+        emit('%s: nothing to do' % name)
+        return EXIT_OK, lines
     emit('%s: made %d change(s); a second run reports nothing to do' % (name, len(done)))
     return EXIT_OK, lines
 

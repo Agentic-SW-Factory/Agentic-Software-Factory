@@ -23,7 +23,7 @@ Low-level design of `kitlib/pluginsource`, `kitlib/allowrules`, `kitlib/machines
 | `pluginsource/layout.py`, `export.py`, `state.py`, `refresh.py`, `prune.py` | Where the export is and its marker; writing one; each account's state; the refresh; pruning |
 | `allowrules/` | The rule text and the scan |
 | `machinesetup/__init__.py`, `common.py` | The survey, the plan, the apply |
-| `machinesetup/settings.py`, `plugin.py`, `managed.py`, `pointer.py`, `owner.py`, `machineconfig.py` | Per-account settings; the plugin per account; managed settings; the pointer; the owner's email; machine config keys |
+| `machinesetup/settings.py`, `plugin.py`, `managed.py`, `pointer.py`, `trust.py`, `owner.py`, `machineconfig.py` | Per-account settings; the plugin per account; managed settings; the pointer; the plain-session trust; the owner's email; machine config keys |
 | `machinesetup/extras.py`, `agenttemp.py`, `worktreesweep.py`, `procwatch.py`, `kitcommand.py`, `links.py`, `inventory.py`, `memory.py`, `outcome.py` | The extras, one each; the account inventory; a repository's memory folder, the kit it names and its outcome type |
 | `machinesetup/repo.py`, `linuxbox.py`, `linuxjobs.py`, `delegation.py` | The committed repo setup; the Linux box checks, jobs and containment delegation |
 | `pinnedfeed/verify.py` | A sha256-pinned feed folder's named files checked against its `SHA256SUMS` and pin (`tools/pinned_feed.py`; docs/plugin-source.md "Verifying a pinned feed folder"): plain paths below the folder through `fs.names` and `fs.below`, a duplicate or unlisted path refused |

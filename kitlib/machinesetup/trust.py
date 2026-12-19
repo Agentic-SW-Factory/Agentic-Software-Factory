@@ -67,16 +67,27 @@ def edit(path, folder, n):
     return raw, settings.write(layout, new), key
 
 
-def apply_trust(path, folder, n, bak):
-    """The change survey planned, on the file as it is now: written through settings._write (`bak`
-    first, then a replace), then read back; RuntimeError (LOST) when the key did not hold."""
+def apply_trust(path, folder, n, change):
+    """The change survey planned, on the file as it is now: written through settings._write (a
+    backup first, named now, then a replace), then read back; RuntimeError (LOST) when the key did
+    not hold. `change` (the plan's Change) gets its restore line only once the backup is there, so
+    a stop before it names none. A file that trusts the folder by now is left alone: a Report
+    marked `unchanged`, which the run does not count as a change made."""
     raw, new, _ = edit(path, folder, n)
     if new is None:
-        return Report(['%s already trusts %s' % (path, folder)])
-    settings._write(path, raw, new, bak)
+        said = Report(['%s already trusts %s by now: nothing written' % (path, folder)])
+        said.unchanged = True
+        return said
+    bak = free_name('%s.machine-setup-%s-plain-trust.bak' % (path, datetime.date.today().strftime('%Y%m%d')))
+    restore = 'copy "%s" over "%s"' % (bak, path)
+    try:
+        settings._write(path, raw, new, bak)
+    finally:
+        if os.path.lexists(bak):
+            change.undo = restore
     if edit(path, folder, n)[1] is not None:
         raise RuntimeError(LOST % n)
-    return None
+    return Report(['backup: %s' % bak, 'restore: %s' % restore])
 
 
 def survey(ctx):
@@ -108,10 +119,10 @@ def survey(ctx):
     if new is None:
         plan.note(SECTION, '%s already trusts %s' % (path, folder))
         return plan
-    bak = free_name('%s.machine-setup-%s-plain-trust.bak' % (path, datetime.date.today().strftime('%Y%m%d')))
     plan.add(SECTION, '%s: projects["%s"].hasTrustDialogAccepted = true, for account %s (recomputed on the file '
-                      'as it is then; backup: %s)' % (path, key, n, os.path.basename(bak)),
-             lambda: apply_trust(path, folder, n, bak), undo='copy "%s" over "%s"' % (bak, path))
+                      'as it is then, which is backed up first)' % (path, key, n),
+             lambda: apply_trust(path, folder, n, change))
+    change = plan.changes[-1]
     plan.note(SECTION, 'close every session on account %s first: a live session rewrites this file and can drop '
                        'the key; a second dry run (%s) shows whether it held' % (n, start.plain_trust_cmd(n)))
     return plan
