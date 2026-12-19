@@ -3,7 +3,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kitlib.machinepaths import tree_files
 from tests import packtree
 from tests.shipped import ROOT, frontmatter, violations
 
@@ -126,19 +125,12 @@ class SkillFilesTest(unittest.TestCase):
         file, and exist in the kit; a repo-relative path is one a repository supplies itself
         (REPO_FILES). A path on an external pack's own paths (tests/packtree.py) is in the export,
         which lays the pack over the kit, so it counts as present."""
-        own = [f for paths in packtree.external(tree_files(str(ROOT)), lambda rel: (ROOT / rel).read_bytes()).values()
-               for f in paths]
-
-        def present(rel):
-            return (ROOT / rel).exists() or any(rel == f.rstrip("/") or (f.endswith("/") and rel.startswith(f))
-                                                for f in own)
-
         for p in _shipped_text_files():
             text = _shipped_text(p)
             for rel in PLUGIN_RX.findall(text):
                 self.assertTrue((ROOT / rel).exists(), f"{p.name} names ${{CLAUDE_PLUGIN_ROOT}}/{rel}")
             for rel in KIT_RX.findall(text):
-                self.assertTrue(present(rel), f"{p.parent.name}/{p.name} names <kit>/{rel}")
+                self.assertTrue(packtree.present(str(ROOT), rel), f"{p.parent.name}/{p.name} names <kit>/{rel}")
             for rel in REPO_RX.findall(text):
                 if GODOT_SKILL in p.parents:     # a repo-local template, not loaded as a plugin: no root variable
                     self.assertTrue(rel in REPO_FILES or (ROOT / rel).exists(), f"{p.parent.name} names {rel}")
