@@ -68,13 +68,6 @@
    "why": "Work records",
    "layer": "work"
   },
-  "blendermcp": {
-   "paths": [
-    "kitlib/blendermcp"
-   ],
-   "why": "The MCP servers",
-   "layer": "apps"
-  },
   "boot": {
    "paths": [
     "boot"
@@ -91,13 +84,6 @@
    "same_layer": [
     "tooldeps"
    ]
-  },
-  "comfymcp": {
-   "paths": [
-    "kitlib/comfymcp"
-   ],
-   "why": "The MCP servers",
-   "layer": "apps"
   },
   "commit": {
    "paths": [
@@ -507,13 +493,6 @@
   "opt-bridge": {
    "paths": [
     "optional/bridge"
-   ],
-   "why": "The `optional/<name>` programs, installed on demand; the core never imports one",
-   "layer": "entry"
-  },
-  "opt-comfy": {
-   "paths": [
-    "optional/comfy"
    ],
    "why": "The `optional/<name>` programs, installed on demand; the core never imports one",
    "layer": "entry"
@@ -984,36 +963,6 @@
    "why": "work uses base"
   },
   {
-   "from": "blendermcp",
-   "to": "git",
-   "kind": "build",
-   "why": "apps uses facts"
-  },
-  {
-   "from": "blendermcp",
-   "to": "lock",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "blendermcp",
-   "to": "mcpwire",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "blendermcp",
-   "to": "platform",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "blendermcp",
-   "to": "proc",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
    "from": "boot",
    "to": "hookrun",
    "kind": "build",
@@ -1030,18 +979,6 @@
    "to": "tooldeps",
    "kind": "build",
    "why": "same layer (services): ci's row names tooldeps"
-  },
-  {
-   "from": "comfymcp",
-   "to": "mcpwire",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "comfymcp",
-   "to": "proc",
-   "kind": "build",
-   "why": "apps uses base"
   },
   {
    "from": "commit",
@@ -1756,18 +1693,6 @@
    "to": "backlog",
    "kind": "build",
    "why": "entry uses work"
-  },
-  {
-   "from": "hosts",
-   "to": "blendermcp",
-   "kind": "build",
-   "why": "entry uses apps"
-  },
-  {
-   "from": "hosts",
-   "to": "comfymcp",
-   "kind": "build",
-   "why": "entry uses apps"
   },
   {
    "from": "hosts",
@@ -2965,18 +2890,6 @@
   },
   {
    "from": "mcp",
-   "to": "blendermcp",
-   "kind": "build",
-   "why": "entry uses apps"
-  },
-  {
-   "from": "mcp",
-   "to": "comfymcp",
-   "kind": "build",
-   "why": "entry uses apps"
-  },
-  {
-   "from": "mcp",
    "to": "host",
    "kind": "build",
    "why": "entry uses facts"
@@ -3085,36 +2998,6 @@
   },
   {
    "from": "opt-bridge",
-   "to": "proc",
-   "kind": "build",
-   "why": "entry uses base"
-  },
-  {
-   "from": "opt-comfy",
-   "to": "config",
-   "kind": "build",
-   "why": "entry uses facts"
-  },
-  {
-   "from": "opt-comfy",
-   "to": "fs",
-   "kind": "build",
-   "why": "entry uses base"
-  },
-  {
-   "from": "opt-comfy",
-   "to": "kitlib-root",
-   "kind": "build",
-   "why": "entry uses base"
-  },
-  {
-   "from": "opt-comfy",
-   "to": "platform",
-   "kind": "build",
-   "why": "entry uses base"
-  },
-  {
-   "from": "opt-comfy",
    "to": "proc",
    "kind": "build",
    "why": "entry uses base"
