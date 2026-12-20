@@ -740,6 +740,7 @@ PACK_COORD = ("A pack's main checkout takes only your landing tools (land, verdi
               "gate wait-result); run other tools in a pack worktree or from a session in that repository.")
 PACK_OTHER = ("A pack's main checkout takes only the coordinator's landing tools (land, verdict, new_worktree, "
               "worktree_remove, gate wait-result): report it to your coordinator.")
+SCRIPT_INSTEAD = 'Add -C <your checkout> to the call: with no -C it acts on the checkout that holds its script.'
 
 
 class KitToolCheckouts(Base):
@@ -816,11 +817,33 @@ class KitToolCheckouts(Base):
         d = self.jailed(self.run_bash('cd "%s"; %s' % (self.pw, self.tool('commit', '-m x a.py'))))
         self.assertTrue(d.instead.startswith('cd '), d.instead)
         self.assertIn(W.fwd(self.w.wt), W.fwd(d.instead))
-        # render_content's checkout is its script's own: the kit export, outside every jail
-        self.refused([('bash', self.tool('render_content', '--write'))])
+        # render_content's checkout is its script's own: the kit export, outside every jail and no repository
+        self.refused([('bash', self.tool('render_content', '--write'))], instead=SCRIPT_INSTEAD)
         self.passed([('bash', self.tool('hub', 'questions list')), ('bash', self.tool('machine_lock', 'status'))])
         # not a kit tool: GitHub's hub, node, from a foreign folder
         self.passed([('bash', 'cd "%s"; node x.js' % self.peer), ('bash', 'cd "%s"; hub pr list' % self.peer)])
+
+    def test_xargs_input_adds_no_checkout_the_literal_ones_are_judged(self):
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        self.refused([('bash', 'echo x | xargs ' + self.tool('new_worktree', '-C "{peer}" kit/x')),
+                      ('bash', 'echo x | xargs python "%s/tools/kit.py" commit -C "%s" -m x' % (self.kit, self.pw))])
+        d = self.jailed(self.run_bash('cd "%s"; echo x | xargs %s' % (self.pw, self.tool('commit', '-m x'))))
+        self.assertTrue(d.instead.startswith('cd '), d.instead)
+        self.passed([('bash', 'echo x | xargs ' + self.tool('commit', '-C "{wt}" -m x'))])
+
+    def test_a_relative_c_after_an_unknown_cd_is_not_read_from_the_session_folder(self):
+        """`cd $x` leaves the folder unknown: a relative -C names no checkout the guard can judge (a known limit),
+        never one read from the session's folder; a literal absolute one in the same call still is."""
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        rel = '-C ../../../../peer'
+        d = self.run_bash('cd $X; ' + self.tool('commit', rel + ' -m x a.py'))
+        self.assertIsNone(d, d and d.reason)
+        self.refused([('bash', 'cd $X; ' + self.tool('commit', rel + ' -C "{peer}" -m x a.py'))])
+        # PowerShell-unsure: no firm refusal of a folder it cannot read; the unread route holds it as unplaced
+        self.jailed(self.run_ps("cd $X; python '%s/tools/commit.py' %s -m 'a \"b\" c' x.py" % (self.kit, rel)),
+                    'unplaced')
 
     def test_the_instead_for_a_c_holds_no_rewrite(self):
         d = self.jailed(self.run_bash(self.tool('commit', '-C "{peer}" -m x a.py')))

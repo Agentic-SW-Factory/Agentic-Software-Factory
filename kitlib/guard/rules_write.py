@@ -624,10 +624,11 @@ def kit_checkouts(event, ctx, cmd, inv, cwd, role, tool):
     """The write-jail refusal of the first checkout the kit tool `tool` (kit_writer's) acts on outside the session's
     own repository (jail.same_repo; rules_run.kit_tool_dirs reads them, one it cannot read is not judged), or None."""
     name, words = tool
-    for _, path, from_c in kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words)[0]:
+    for w, path, from_c in kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words)[0]:
         if not jail.same_repo(ctx, path, cwd):
             d = write_jail(event, ctx, path, cwd, role, '`%s` acts on the checkout %s' % (bare(cmd) or cmd.text, fwd(path)),
-                           tool_checkout=True, from_c=from_c, pack_land=from_c and pack_land(name, words))
+                           tool=from_c and ('-C' if w is not None else 'script'),
+                           pack_land=from_c and pack_land(name, words))
             if d:
                 return d
     return None
