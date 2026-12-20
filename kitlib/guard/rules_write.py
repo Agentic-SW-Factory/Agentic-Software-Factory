@@ -12,7 +12,7 @@ from . import jail
 from . import paths
 from . import shell as sh
 from .rules_base import (Asked, PS_ALIASES, PS_CMDLETS, UNPLACED, agent_session, bare, fwd, here, literal_word,
-                         own_index_lock, ps_args, refuse)
+                         own_index_lock, ps_args, ps_linux_native, refuse)
 from .rules_run import find_paths, kit_tool_dir, kit_tool_dirs, kit_writer, pack_land
 from .rules_edit import (OUTPUT_WRITERS, edit_target, jail_roots, ledger_unread, outer_shell, unplaced, whole_line,
                          write_jail)
@@ -447,12 +447,13 @@ def copy_into(cmd, inv):
     return (ca.pos[-1], ca.pos[:-1], False) if len(ca.pos) > 1 else None
 
 
-def into_folder(target, w, into, cwd, home=None, shell=None):
+def into_folder(target, w, into, cwd, home=None, shell=None, native=False):
     """[path]: what a write of `target` (the Word `w`) writes. When `into` (copy_into) names `w`
     as the destination and `target` is an existing folder, <target>/<each source's name>; a
     source the guard cannot name (not literal, a wildcard, a drive-qualified name, no name, or a
     folder where only a file is read so) keeps the folder itself. `~` is `home` (ctx.home).
-    A source's text is split as the command's `shell` reads it (sh.ps_path_text)."""
+    A source's text is split as the command's `shell` reads it (sh.ps_path_text; `native`: as pwsh hands it a native
+    program, rules_base.ps_linux_native)."""
     if into is None or not os.path.isdir(target):
         return [target]
     dest, srcs, files_only = into
@@ -463,7 +464,7 @@ def into_folder(target, w, into, cwd, home=None, shell=None):
         if s.dyn:
             base = ''
         elif paths.posix():
-            base = sh.ps_path_text(s.text, shell).rstrip('/').split('/')[-1]    # Linux: `\` a name's (not PS's)
+            base = sh.ps_path_text(s.text, shell, native).rstrip('/').split('/')[-1]   # Linux: `\` a name's (not PS's)
         else:
             base = re.split(r'[\\/]', s.text.rstrip('\\/'))[-1]
         if not base or base in ('.', '..') or GLOB_CHARS & set(base):
@@ -647,7 +648,8 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
     runs_in = cmd.cwd if base is OUTER else base
     asked = Asked()                             # find's ask waits for this target's own refusal
     piped = pipe_stand_in_word(cmd, w)
-    target, why = (None, PIPE_UNPLACED) if piped else write_place(ctx, cmd, w, base, (w.start, w.end) in net)
+    target, why = (None, PIPE_UNPLACED) if piped else write_place(ctx, cmd, w, base, (w.start, w.end) in net,
+                                                                   ps_linux_native(cmd, inv, w))
     if target is None and w.dyn and (w.start, w.end) in net:
         why = '%s; %s' % (why, NET_PROCESS_DIR)
     unread = py_unread(cmd, inv, w) or (NET_UNPLACED if net_stand_in(cmd, w) else None)
@@ -695,7 +697,8 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
                  (r.target.start, r.target.end) == (w.start, w.end) for r in cmd.redirects) or (getattr(inv, 'name', None) or '').lower() in OUTPUT_WRITERS
     item = target is None and ps_provider_word(cmd, inv, w)
     gone = not output and inv is not None and PS_ALIASES.get(inv.name, inv.name) in ('remove-item', 'unlink')   # a delete
-    for t in into_folder(target, w, into, runs_in, getattr(ctx, 'home', None), cmd.shell) if target else [target]:
+    for t in into_folder(target, w, into, runs_in, getattr(ctx, 'home', None), cmd.shell,
+                         ps_linux_native(cmd, inv)) if target else [target]:
         aim = rewrite
         if attached is not None and checked is None and t != target and rewrite is not None:
             # -tDIR names the folder: the same copy into the folder that holds the file it would write
@@ -736,23 +739,24 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
 OUTER = object()                                # write_place: the command's own directory
 
 
-def write_place(ctx, cmd, w, base=OUTER, net=False):
+def write_place(ctx, cmd, w, base=OUTER, net=False, native=False):
     """(path, why) of the Word `w` the command `cmd` writes, read from cmd's directory and shell:
     path None when the guard cannot place it (why says why), a PowerShell drive or provider path
     shell.resolve_path cannot place among them (docs/guard-fallback.md "Weakened checks, by row" B16). `base`, when given, is the
     folder a relative `w` is read from instead of cmd's directory: the -WorkingDirectory a
     Start-Process program runs in (commands.run_dir), None when the guard cannot place that.
-    With `net` (`w` is a .NET call's argument) it is read with no shell: .NET's `\\` on Linux is a name's."""
+    With `net` (`w` is a .NET call's argument) it is read with no shell: .NET's `\\` on Linux is a name's; with `native`
+    (an argument pwsh hands a native program as written, rules_base.ps_linux_native) as well."""
     here_dir, shell = cmd.cwd if base is OUTER else base, None if net else cmd.shell
     pwd = ps_pwd_path(cmd, w)
     if pwd is not None:
-        target, why = sh.resolve_path(pwd, cmd.cwd, shell, getattr(ctx, 'home', None)), None
+        target, why = sh.resolve_path(pwd, cmd.cwd, shell, getattr(ctx, 'home', None), native=native), None
     elif w.dyn:
         target, why = None, 'a target that is not literal: %s' % w.text
     elif cmd.shell == sh.BASH and BASH_TMP_RE.match(w.text) and not paths.posix():
         target, why = paths.norm(os.path.join(jail.bash_tmp(ctx), w.text[5:]), fold=False), None
     else:
-        target = sh.resolve_path(w.text, here_dir, shell, getattr(ctx, 'home', None))
+        target = sh.resolve_path(w.text, here_dir, shell, getattr(ctx, 'home', None), native=native)
         why = None if target else 'the directory it runs in is unknown' if here_dir is None \
             else 'a path the text cannot place: %s' % w.text
         if target is None and base is None:

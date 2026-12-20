@@ -16,7 +16,7 @@ from . import commands_nested as cn
 from . import hub as hubg
 from . import jail
 from . import shell as sh
-from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, ps_native_argv,
+from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, ps_linux_native, ps_native_argv,
                          ps_native_unsure, ps_nest_unsure, ps_split_words, quote, refuse, run_lock, run_tool,
                          subagent, unowned_chat)
 
@@ -585,20 +585,20 @@ def hub_secret_shell(ctx, cmd, inv, places):
     A path may start with the home folder as `~` or a home variable ($HOME, $env:USERPROFILE,
     %USERPROFILE%, $env:HOMEDRIVE$env:HOMEPATH: shell.home_text, read as ctx.home), and a
     relative one is read from the directory a cd to the home folder, or a bare cd, moved to
-    (the command's cwd_home). `places()` gives the HubPlaces."""
+    (the command's cwd_home). An argument pwsh hands a native program as written is read both ways
+    (ps_linux_native). `places()` gives the HubPlaces."""
     targets = [r.target for r in cmd.redirects if r.target is not None and not r.body and r.op != '<<<']
     for w in list(cmd.words) + targets:
         for text in hub_path_texts(w.text):
             for text in hub_texts(sh.home_text(text, ctx.home, w.dyn)):
-                try:
-                    p = sh.resolve_path(text, cmd.cwd_home, cmd.shell, ctx.home)
-                except (OSError, ValueError):
-                    p = None
-                if not p:
-                    continue
-                p_ = places()
-                if p_.where(p) == 'secret':
-                    return 'reaches %s (%s)' % (p_.label('secret', p), w.text)
+                for native in (False, True) if ps_linux_native(cmd, inv, w) else (False,):
+                    try:
+                        p = sh.resolve_path(text, cmd.cwd_home, cmd.shell, ctx.home, native=native)
+                    except (OSError, ValueError):
+                        p = None
+                    p_ = places() if p else None
+                    if p_ is not None and p_.where(p) == 'secret':
+                        return 'reaches %s (%s)' % (p_.label('secret', p), w.text)
     for text in inline_code(cmd, inv, lambda c: hub_run_verb(c) == ''):
         m = hubg.INLINE_RE.search(text)
         if m:

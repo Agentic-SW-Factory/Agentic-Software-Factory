@@ -20,7 +20,7 @@ from tests.platforms import posix_only
 
 from .claudehost import action, decide
 from .linux import PosixWorld, on_linux
-from .world import bash, event
+from .world import bash, event, ps
 
 VFAT = [('/', 'ext4'), ('/media/usb', 'vfat')]
 UNKNOWN = [('/', 'ext4'), ('/data', 'somefs')]
@@ -815,6 +815,80 @@ class GateResultFolder(LinuxCase):
                              self.w.wt, sub=True), self.w.ctx())
         self.assertIsNotNone(d)
         self.assertEqual((d.verdict, d.rule), ('deny', 'gate-result'), d.reason)
+
+
+class PsLinuxNative(LinuxCase):
+    """rules_base.PS_LINUX_NATIVE: a name pwsh on Linux runs as a native program gets its argument's `\\` as a
+    name's character. The write jail reads such an argument so; the hub-secret, delegation-list and root-search
+    readers read it both ways. A wildcard argument pwsh expands, a redirect target and a provider path keep
+    PowerShell's reading."""
+    UP = '..\\..\\..\\x'                        # from the worktree: one name there; PowerShell's: <main>/x
+
+    def ps(self, command, cwd=None, ctx=None):
+        """The Decision for a subagent's PowerShell `command` in `cwd` (the worktree), None for an allow."""
+        return decide(ps(command, cwd or self.w.wt, sub=True), ctx or self.w.ctx())
+
+    def denied(self, command, rule, cwd=None):
+        d = self.ps(command, cwd)
+        self.assertIsNotNone(d, command)
+        self.assertEqual((d.verdict, d.rule), ('deny', rule), '%s: %s' % (command, d.reason))
+
+    def test_a_native_name_writes_a_backslash_name_in_the_worktree(self):
+        for command in ('rm ' + self.UP, 'cp a ' + self.UP, 'mv a ' + self.UP, 'tee ' + self.UP,
+                        'mkdir ' + self.UP, 'md ' + self.UP, 'rmdir ' + self.UP, 'ac %s y' % self.UP,
+                        "rm '..\\..\\..\\*'", '/bin/rm ' + self.UP, '/usr/bin/cp a ' + self.UP):
+            with self.subTest(command):
+                d = self.ps(command)
+                self.assertIsNone(d, d and d.reason)
+
+    def test_a_backslash_name_in_the_main_checkout_is_refused(self):
+        self.denied('rm .claude\\worktrees\\wt\\x', 'main-checkout', cwd=self.w.main)
+
+    def test_a_pwd_backslash_name_beside_the_worktree_is_refused(self):
+        self.denied('rm $pwd\\x', 'main-checkout')     # native: <main>/.claude/worktrees/wt\x
+
+    def test_powershell_reading_stays(self):
+        for command in ('rm ..\\..\\..\\*', 'rm x > ..\\..\\..\\y', 'rm FileSystem::/work/repo/x'):
+            with self.subTest(command):
+                self.denied(command, 'main-checkout')
+
+    def test_a_provider_item_is_judged_as_before(self):
+        with mock.patch('kitlib.guard.rules_base.PS_LINUX_NATIVE', frozenset()):
+            before = self.ps('rm env:X', self.w.main)
+        self.assertEqual(self.ps('rm env:X', self.w.main), before)
+
+    def test_a_root_search_is_read_both_ways(self):
+        self.denied('ls -R x\\y/../../../../../..', 'root-search')     # native: <wt>/x\y then up five, `/`
+        self.denied('ls -R \\', 'root-search')                          # PowerShell's: `/`
+
+    def test_the_delegation_list_is_read_both_ways(self):
+        listed = self.w.main + '/.pm-kit/owner-delegations.md'
+        with mock.patch('kitlib.guard.delegfile.files', lambda ctx: [listed]):
+            self.denied('tee .pm-kit/x\\y/../owner-delegations.md', 'owner-delegations', cwd=self.w.main)
+            self.denied('tee .pm-kit\\owner-delegations.md', 'owner-delegations', cwd=self.w.main)
+
+    def test_the_paths_piped_to_xargs_are_read_natively_too(self):
+        # upstream: `x\y/..` names <main> natively (the list's folder above), <main>/x the PowerShell way
+        listed = self.w.main + '/.pm-kit/owner-delegations.md'
+        with mock.patch('kitlib.guard.delegfile.files', lambda ctx: [listed]):
+            self.denied('ls x\\y/.. | xargs rm -r', 'owner-delegations', cwd=self.w.main)
+
+    def test_the_hub_token_folder_is_read_both_ways(self):
+        folder = self.w.home + '/.pm-kit/hub'
+        for command in ('tee %s/x\\..\\..\\y' % folder, 'cat %s/x\\..\\..\\y' % folder):
+            with self.subTest(command):
+                self.denied(command, 'hub-secrets')
+
+    def test_the_hub_token_folder_keeps_the_powershell_reading(self):
+        self.denied('cat %s/.pm-kit/hub\\x' % self.w.home, 'hub-secrets')   # native: a name `hub\x` in .pm-kit
+
+    def test_resolve_path_and_into_folder_keep_a_native_name(self):
+        self.assertEqual(sh.resolve_path('sub\\x', '/w/wt', sh.PS, native=True), '/w/wt/sub\\x')
+        self.assertEqual(sh.resolve_path('sub\\x', '/w/wt', sh.PS), '/w/wt/sub/x')
+        w = sh.Word('/d', False, 0, 2)
+        into = (w, [sh.Word('a\\b', False, 3, 6)], False)
+        self.assertEqual(rules.into_folder('/d', w, into, self.w.wt, shell=sh.PS, native=True), ['/d/a\\b'])
+        self.assertEqual(rules.into_folder('/d', w, into, self.w.wt, shell=sh.PS), ['/d/b'])
 
 
 if __name__ == '__main__':
