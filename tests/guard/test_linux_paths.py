@@ -843,7 +843,9 @@ class PsLinuxNative(LinuxCase):
 
     def test_a_backslash_name_in_the_main_checkout_is_refused(self):
         self.denied('rm .claude\\worktrees\\wt\\x', 'main-checkout', cwd=self.w.main)
-        self.denied('rm $pwd\\x', 'main-checkout')
+
+    def test_a_pwd_backslash_name_beside_the_worktree_is_refused(self):
+        self.denied('rm $pwd\\x', 'main-checkout')     # native: <main>/.claude/worktrees/wt\x
 
     def test_powershell_reading_stays(self):
         for command in ('rm ..\\..\\..\\*', 'rm x > ..\\..\\..\\y', 'rm FileSystem::/work/repo/x'):
@@ -865,11 +867,20 @@ class PsLinuxNative(LinuxCase):
             self.denied('tee .pm-kit/x\\y/../owner-delegations.md', 'owner-delegations', cwd=self.w.main)
             self.denied('tee .pm-kit\\owner-delegations.md', 'owner-delegations', cwd=self.w.main)
 
+    def test_the_paths_piped_to_xargs_are_read_natively_too(self):
+        # upstream: `x\y/..` names <main> natively (the list's folder above), <main>/x the PowerShell way
+        listed = self.w.main + '/.pm-kit/owner-delegations.md'
+        with mock.patch('kitlib.guard.delegfile.files', lambda ctx: [listed]):
+            self.denied('ls x\\y/.. | xargs rm -r', 'owner-delegations', cwd=self.w.main)
+
     def test_the_hub_token_folder_is_read_both_ways(self):
         folder = self.w.home + '/.pm-kit/hub'
         for command in ('tee %s/x\\..\\..\\y' % folder, 'cat %s/x\\..\\..\\y' % folder):
             with self.subTest(command):
                 self.denied(command, 'hub-secrets')
+
+    def test_the_hub_token_folder_keeps_the_powershell_reading(self):
+        self.denied('cat %s/.pm-kit/hub\\x' % self.w.home, 'hub-secrets')   # native: a name `hub\x` in .pm-kit
 
     def test_resolve_path_and_into_folder_keep_a_native_name(self):
         self.assertEqual(sh.resolve_path('sub\\x', '/w/wt', sh.PS, native=True), '/w/wt/sub\\x')
