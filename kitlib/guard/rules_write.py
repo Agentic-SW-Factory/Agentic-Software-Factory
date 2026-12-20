@@ -13,8 +13,9 @@ from . import paths
 from . import shell as sh
 from .rules_base import (Asked, PS_ALIASES, PS_CMDLETS, UNPLACED, agent_session, bare, fwd, here, literal_word,
                          own_index_lock, ps_args, refuse)
-from .rules_run import find_paths, kit_tool_dir
-from .rules_edit import OUTPUT_WRITERS, edit_target, jail_roots, ledger_unread, outer_shell, unplaced, whole_line
+from .rules_run import find_paths, kit_tool_dir, kit_tool_dirs, kit_writer, pack_land
+from .rules_edit import (OUTPUT_WRITERS, edit_target, jail_roots, ledger_unread, outer_shell, unplaced, whole_line,
+                         write_jail)
 from .rules_net import (NET_PROCESS_DIR, NET_UNPLACED, PIPE_UNPLACED, net_mentioned, net_placed, net_process_dir,
                         net_relative, net_retarget, net_stand_in, net_string_end, net_writes, pipe_stand_in,
                         pipe_stand_in_word, ps_export_targets)
@@ -259,7 +260,10 @@ def write_targets(cmd, inv):
     if name == 'wget':
         return out + wget_writes(args, word) + grouped
     if cm.PYTHON_RE.match(name):
-        return out + python_writes(cmd, name, args, word, inv.via)
+        return out + (python_writes(cmd, name, args, word, inv.via) or kit_stand_in(inv))
+    kit = kit_stand_in(inv)                     # a kit tool's other forms: kit, a .py as the program, an opener
+    if kit:
+        return out + kit
     if name == 'ruby' and cmd.shell != sh.PS:
         return out + ruby_writes(args, word)
     if name in EVALS:
@@ -604,16 +608,41 @@ def unread_write(cmd, inv, w):
     for a program that does write there (tar -x, curl -O, ln) is not."""
     if w.text != '.' or cmd.source[w.start:w.end] == '.':
         return False
-    if py_unread(cmd, inv, w) is not None:
+    if py_unread(cmd, inv, w) is not None or kit_writer(inv) is not None:
         return True
     if inv is not None and (inv.name in EVALS or inv.name == 'perl' or inv.via == 'xargs'):
         return True
     return net_stand_in(cmd, w)
 
 
+def kit_stand_in(inv):
+    """[here()] for a kit tool that writes (kit_writer): its checkouts are judged by kit_checkouts, never as a file."""
+    return [here(inv.word)] if kit_writer(inv) else []
+
+
+def kit_checkouts(event, ctx, cmd, inv, cwd, role, tool):
+    """The write-jail refusal of the first checkout the kit tool `tool` (kit_writer's) acts on outside the session's
+    own repository (jail.same_repo; rules_run.kit_tool_dirs reads them, one it cannot read is not judged), or None."""
+    name, words = tool
+    for _, path, from_c in kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words)[0]:
+        if not jail.same_repo(ctx, path, cwd):
+            d = write_jail(event, ctx, path, cwd, role, '`%s` acts on the checkout %s' % (bare(cmd) or cmd.text, fwd(path)),
+                           tool_checkout=True, from_c=from_c, pack_land=from_c and pack_land(name, words))
+            if d:
+                return d
+    return None
+
+
 def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
     """(Decision or None, searched) for the write target `w` of shell_writes read from `base`
     (OUTER, or the folder a Start-Process -WorkingDirectory names)."""
+    tool = kit_writer(inv) if base is OUTER and w.text == '.' and cmd.source[w.start:w.end] != '.' and \
+        not net_stand_in(cmd, w) else None
+    if tool is not None:
+        # a kit tool that writes: its checkouts, not files; python's PowerShell-unsure route goes on as before
+        d = kit_checkouts(event, ctx, cmd, inv, cwd, role, tool)
+        if d or py_unread(cmd, inv, w) != PY_PS_WHY:
+            return d, searched
     runs_in = cmd.cwd if base is OUTER else base
     asked = Asked()                             # find's ask waits for this target's own refusal
     piped = pipe_stand_in_word(cmd, w)
@@ -677,8 +706,7 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
         d = edit_target(event, ctx, t, cwd, role, what, why, rewrite=aim, redirect=output, shell=outer_shell(cmd),
                         run=whole_line(ctx, cmd) if item else bare(cmd), item=item, gone=gone,
                         stand_in=piped or w.start == w.end or unread_write(cmd, inv, w),
-                        code=unread != NET_UNPLACED and (unread is not None or unread_write(cmd, inv, w) and inv.via != 'xargs'),
-                        tool_checkout=checked is not None)
+                        code=unread != NET_UNPLACED and (unread is not None or unread_write(cmd, inv, w) and inv.via != 'xargs'))
         if not placed:
             d = unplaced(d, role) or ledger_unread(ctx, role, what)   # a warned refusal leaves the ask
         d = asked.firm(d)
@@ -774,7 +802,6 @@ def find_exec_writes(event, ctx, cmd, cwd, role):
                 what += ' (with -exec in place of -execdir, find hands it the same files by their full paths)'
             rewrite = None if stand_in or part else \
                 (lambda path, w=w, f=f, s=swaps: retarget(f, w, path, swaps=s))
-            # a file write, so tool_checkout keeps its default: a pack worktree is reached as by any write
             d = edit_target(event, ctx, target, cwd, role, what, why, rewrite=rewrite, run=bare(f),
                             shell=outer_shell(f))
             if target is None:
