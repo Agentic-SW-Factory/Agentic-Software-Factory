@@ -21,7 +21,9 @@ Read from skill `coordinator-dispatch`, "The brief".
   "Tier rules", "Art and UI direction"); sound keeps its own concepts and tier; builds keep their tiers.
 - Visual output: as the repo profile says; default a self-contained HTML (images inlined base64)
   in the agent's scratch folder, report leading with its absolute path. Never relay a bare
-  worktree image path; an image nobody opened has not been reviewed.
+  worktree image path; an image nobody opened has not been reviewed; with a target reference
+  image, where the art critic is available (`packs.creative`), no render set (experiments and hub
+  attachments included) reaches the owner before a fresh critic's verdict on it.
 - Art team flow (art that ships on screen). The art director (senior-worker + `specialty-tech-art`,
   direction mode) takes the owner-picked concept to a style sheet and asset sheet; the builders
   (senior-worker + `specialty-tech-art` for scenes, shaders and lighting, `specialty-3d-assets` for
