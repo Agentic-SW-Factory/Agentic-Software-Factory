@@ -145,6 +145,7 @@ HAZARD_EXEMPT = {
     ('kitlib/guard/rules.py', 'shell_writes', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/rules_write.py', 'write_place', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/rules_run.py', 'bare_wrapper', 'Start-Process'): (1, GUARD_READS),
+    ('kitlib/guard/rules_run.py', 'kit_writer', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/loadnode/box.py', 'serve', 'os.execvp'): (
         1, 'a load node\'s forced command (optional/loadnode/loadnode.py serve, run by sshd on a '
            'Linux node, never on Windows) replaces itself with receive-pack for a push, so the '
@@ -173,6 +174,8 @@ HAZARD_EXEMPT = {
     ('tests/guard/shell_rows.py', '<module>', 'Start-Process'): (122, GUARD_TEST),
     ('tests/guard/shell_rows.py', '<module>', 'cmd /c start'): (2, GUARD_TEST),
     ('tests/guard/test_jail.py', 'UnplacedGit.test_each_env_changer_unread_passes_for_every_jailed_role',
+     'Start-Process'): (1, GUARD_TEST),
+    ('tests/guard/test_jail.py', 'KitToolCheckouts.test_start_process_and_the_unsure_route_are_unchanged',
      'Start-Process'): (1, GUARD_TEST),
     ('tests/guard/test_provider_paths.py', 'NativePrograms.test_native_writers_in_the_main_checkout',
      'Start-Process'): (1, GUARD_TEST),
