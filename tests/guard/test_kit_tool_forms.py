@@ -166,7 +166,7 @@ class KitToolsMayBePiped(unittest.TestCase):
 
 class KitToolChecked(unittest.TestCase):
     """A kit tool PowerShell may hand other words than the guard read (rules.python_unread) acts on
-    the checkout its one literal absolute -C names, so that folder is judged in place of the one
+    the checkout its one literal -C names, so that folder is judged in place of the one
     the call runs in. Not when an unsure word comes before the -C value or may split into a word
     that starts with a dash, the script is not the kit's, or Start-Process runs it."""
 
@@ -201,6 +201,34 @@ class KitToolChecked(unittest.TestCase):
                      "Start-Process python -ArgumentList '%s/tools/commit.py','-C','%s'" % (self.kit, self.wt)):
             with self.subTest(text):
                 self.assertEqual(verdict(self.judge(text, self.w.main)), ('deny', 'unplaced'))
+
+    def test_a_relative_or_equals_c_is_read(self):
+        """A relative -C is read from the folder the call runs in, and -C=<v> as <v> (rules_run.kit_tool_dirs): from
+        the main checkout, the session's linked worktree passes. A pack worktree's: test_jail PackRepos."""
+        for c in ('-C .claude/worktrees/wt', '-C=%s' % self.wt):
+            text = "python %s/tools/commit.py %s -m 'a \"b\" c' x.py" % (self.kit, c)
+            with self.subTest(text):
+                self.assertIsNone(self.judge(text, self.w.main))
+
+
+# the kit tools that only read (rules_run.KIT_TOOL_READS): a new one is a reviewed guard change
+READERS = ('checkout_guard', 'codemap', 'doc_budget', 'doc_index', 'landed', 'machine_paths', 'module_deps',
+           'pieces', 'review_pack', 'tool_deps', 'trailers', 'worktree_paths', 'backlog', 'ledger')
+
+
+class KitToolLists(unittest.TestCase):
+    """Every kit tool is a reader or a writer whose checkout the write jail judges (docs/guard-rules.md "Rules", kit
+    tools): a new tools/*.py fails the kitcmd test until it is classified, then this one until it is on a list."""
+
+    def test_every_kit_tool_is_a_reader_or_a_writer(self):
+        from kitlib import kitcmd
+        from kitlib.guard import rules_run
+        reads = set(getattr(rules_run, 'KIT_TOOL_READS', ()))
+        writes = set(getattr(rules_run, 'KIT_TOOL_WRITES', ()))
+        self.assertEqual(reads, {n + '.py' for n in READERS})
+        self.assertEqual(reads & writes, set())
+        tools = (set(kitcmd.SHARED) | set(kitcmd.KIT_ONLY) | {'kit_stubs'}) - {kitcmd.SELF}
+        self.assertEqual(reads | writes, {n + '.py' for n in tools})
 
 
 class RolePolicy(unittest.TestCase):
