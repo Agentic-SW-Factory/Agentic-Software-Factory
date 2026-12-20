@@ -25,9 +25,11 @@ SLACK_PERCENT = 5
 # pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
 # (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy);
 # lowered by 71 as python's command line came to one reader (commands.py_program) and the other six went; raised for
-# pack repos (plugin_packs): jail.pack_tops and pack_top, kit-git's and worktree_new's pack arms, write_jail's tool_checkout;
+# pack repos (plugin_packs): jail.pack_tops and pack_top, kit-git's and worktree_new's pack arms;
 # raised for Linux paths: a PowerShell word's `\` a separator (ps_path_text), a .NET `/...` path placed, .NET's `\` a name
-TOTAL_CEILING = 18920
+# raised by 119 for the kit tool jail: a kit tool that writes is judged by the checkout it acts on (rules_run.kit_writer,
+# kit_tool_dirs, the reader and writer lists; rules_write.kit_stand_in, kit_checkouts; write_jail's pack landing grant)
+TOTAL_CEILING = 19100
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
@@ -53,7 +55,7 @@ CEILINGS = {
     'rolepolicy.py': 641,     # kit-mcp-grant (kit_grant); _python_opts reads py_program, its option copy went
     'rules.py': 735,
     'rules_base.py': 527,     # ps_native_argv, ps_nest_unsure, ps_split_words: how PowerShell 5.1 hands python its words
-    'rules_edit.py': 1152,    # write_jail's tool_checkout: a kit tool's -C reaches no pack worktree
+    'rules_edit.py': 1180,    # write_jail's pack landing grant and tool_instead (the kit tool jail)
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
     'rules_gitjail.py': 335,  # git that changes a checkout reaches a pack worktree (sibling with packs)
@@ -62,9 +64,9 @@ CEILINGS = {
     'rules_net.py': 431,      # net_placed: a .NET `/...` path on Linux
     'rules_owner.py': 733,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
     'rules_push.py': 412,     # the interpreter word of a hint (kitroot.python())
-    'rules_run.py': 799,
+    'rules_run.py': 880,       # the kit tool jail: kit_writer, kit_tool_dirs, KIT_TOOL_READS and KIT_TOOL_WRITES
     'rules_tools.py': 609,    # py_program moved to commands.py
-    'rules_write.py': 892,    # tool_checkout for a kit tool's -C; write_place reads a .NET word with no shell; into_folder's shell
+    'rules_write.py': 930,    # kit_stand_in and kit_checkouts: a kit tool's checkout judged; write_place reads a .NET word with no shell; into_folder's shell
     'shell.py': 1320,          # ps_dot_split, the smart quote flags; ps_path_text: a PowerShell word's `\` on Linux
 }
 
