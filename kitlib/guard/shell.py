@@ -1235,14 +1235,14 @@ def home_text(text, home=None, dyn=False):
     return text
 
 
-def ps_path_text(text, shell):
+def ps_path_text(text, shell, native=False):
     """`text`, a path word of `shell`, with its separators as the path is read: on Linux
     (paths.posix) PowerShell's provider takes `\\` as a separator, so a PS word's `\\` is `/`; a bash
-    or cmd word, and every word on Windows, as it is."""
-    return text.replace('\\', '/') if shell == PS and paths.posix() else text
+    or cmd word, a PS word pwsh hands a native program as written (`native`), and every word on Windows, as it is."""
+    return text.replace('\\', '/') if shell == PS and paths.posix() and not native else text
 
 
-def resolve_path(p, cwd, shell=None, home=None, logical=False):
+def resolve_path(p, cwd, shell=None, home=None, logical=False, native=False):
     """`p` (a word's text) as an absolute normalised path, or None when the text cannot tell (a
     drive-relative C:x, ~user, a rooted \\x with no cwd to take the drive from). With `shell` PS,
     `FileSystem::<abs>` (after a leading separator too) is <abs>, `FileSystem::<rel>` is <rel> in
@@ -1253,7 +1253,7 @@ def resolve_path(p, cwd, shell=None, home=None, logical=False):
     Bash /c/x mapping (C:x is a name in `cwd`), and a `..` is read from where the links before it
     lead, as the kernel reads it (paths.physical); with `logical` (bash's cd -L, cdtrack.cd_target) it is
     folded from the text instead, as bash folds a cd's place against $PWD. Windows ignores it.
-    A PS word's `\\` on Linux is a separator, read once the provider is (ps_path_text)."""
+    A PS word's `\\` on Linux is a separator, read once the provider is (ps_path_text); with `native` it stays a name's."""
     if not p:
         return None
     if shell == PS:
@@ -1264,7 +1264,7 @@ def resolve_path(p, cwd, shell=None, home=None, logical=False):
             p = fs
         elif ps_unplaceable(p):
             return None
-        p = ps_path_text(p, shell)
+        p = ps_path_text(p, shell, native)
     if p.startswith('~'):
         if p == '~' or p[1:2] in ('/', '\\'):
             p = home_folder(home) + p[1:]

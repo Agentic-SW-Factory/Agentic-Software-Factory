@@ -40,7 +40,7 @@ CEILINGS = {
     'commands_git.py': 169,
     'commands_nested.py': 616,
     'context.py': 596,
-    'delegfile.py': 579,
+    'delegfile.py': 584,      # a native name's argument read both ways (ps_linux_native), in shell_paths and upstream
     'design_first.py': 54,    # the design-first rule, out of rules_edit.py: it reads the record's approval alone
     'fallback.py': 537,     # named_text: NAMED matched with PowerShell's smart quotes dropped
     'gaterole.py': 89,
@@ -54,7 +54,8 @@ CEILINGS = {
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 641,     # kit-mcp-grant (kit_grant); _python_opts reads py_program, its option copy went
     'rules.py': 735,
-    'rules_base.py': 527,     # ps_native_argv, ps_nest_unsure, ps_split_words: how PowerShell 5.1 hands python its words
+    'rules_base.py': 544,     # ps_native_argv, ps_nest_unsure, ps_split_words: how PowerShell 5.1 hands python its words;
+                              # PS_LINUX_NATIVE and ps_linux_native: the names pwsh on Linux runs as native programs
     'rules_edit.py': 1180,    # write_jail's pack landing grant and tool_instead (the kit tool jail)
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,

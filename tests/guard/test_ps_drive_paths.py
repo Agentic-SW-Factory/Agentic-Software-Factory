@@ -944,6 +944,19 @@ class ResolvePath(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(sh.resolve_path(text, self.CWD, sh.PS), want)
 
+    def test_powershell_native(self):
+        # an argument pwsh hands a native program (rules_base.ps_linux_native): on Linux `\` is a name's; on Windows a
+        # separator either way
+        self.assertEqual(sh.resolve_path('sub\\x', self.CWD, sh.PS, native=True),
+                         self.in_cwd('sub', 'x') if WINDOWS else self.in_cwd('sub\\x'))
+        # the provider and drive forms are read as without it
+        for text in ('FileSystem::' + self.ABS, 'filesystem::' + self.ABS_FWD, 'FileSystem::x.txt',
+                     'Microsoft.PowerShell.Core\\FileSystem::' + self.ABS, '\\FileSystem::' + self.ABS,
+                     'Registry::HKCU\\x', 'Main:\\x', 'env:FOO', 'C:x', self.ABS, '~'):
+            with self.subTest(text):
+                self.assertEqual(sh.resolve_path(text, self.CWD, sh.PS, self.ABS, native=True),
+                                 sh.resolve_path(text, self.CWD, sh.PS, self.ABS))
+
     @windows_only('NT namespace, device, share and stream paths are Windows path forms')
     def test_powershell_shares_and_streams(self):
         cases = {

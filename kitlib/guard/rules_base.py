@@ -290,6 +290,24 @@ PS_ALIASES = {'sc': 'set-content', 'ac': 'add-content', 'clc': 'clear-content', 
               'curl': 'invoke-webrequest', 'wget': 'invoke-webrequest', 'epcsv': 'export-csv',
               'epal': 'export-alias', 'epsn': 'export-pssession',
               'gci': 'get-childitem', 'ls': 'get-childitem', 'dir': 'get-childitem', 'sp': 'set-itemproperty'}
+# Names pwsh on Linux runs as native programs, inferred from PowerShell's source and not run there
+# (src/System.Management.Automation/engine/InitialSessionState.cs): the aliases defined only under `#if !UNIX`,
+# mkdir (a function only there) and md (an alias of mkdir). Their argument's `\` is a name's (ps_linux_native).
+PS_LINUX_NATIVE = frozenset(('ac', 'cat', 'cp', 'ls', 'md', 'mkdir', 'mv', 'rm', 'rmdir', 'tee'))
+
+
+def ps_linux_native(cmd, inv, w=None):
+    """True when, on Linux (paths.posix), the PowerShell call `inv` runs a name in PS_LINUX_NATIVE (a path call of one
+    too: inv.name is the base name), and `w`, when given, is one of its arguments (same span and text) that pwsh hands
+    that program as written: not an unquoted word with a wildcard, which pwsh expands through its FileSystem provider
+    (`\\` a separator). A redirect target, a Start-Process redirect file and a word the guard builds are no argument."""
+    if not paths.posix() or cmd.shell != sh.PS or inv is None or (inv.name or '').lower() not in PS_LINUX_NATIVE:
+        return False
+    if w is None:
+        return True
+    if not any((a.start, a.end, a.text) == (w.start, w.end, w.text) for a in inv.args):
+        return False
+    return cm.quoted(cmd, w) or not hubg.has_glob(w.text)
 
 
 WIN_OPT_RE = re.compile(r'^/[A-Za-z]+(?::\S*)?$')

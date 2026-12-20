@@ -57,11 +57,13 @@ from kitlib.config import user
 from kitlib import delegations, kitroot
 from kitlib.git import repo
 
+from . import commands as cm
 from . import hub as hubg
 from . import jail
 from . import paths
 from . import rules
 from . import shell as sh
+from .rules_base import ps_linux_native
 
 RULE = 'owner-delegations'
 WHY = ('the owner\'s delegation list says which owner operations an agent may run for the owner '
@@ -159,7 +161,8 @@ def shell_paths(event, ctx, cmd, inv, role):
             f = reaches(ctx, where)
             what = '`%s` writes files in the directory it runs in, %s' % (rules.bare(cmd), rules.fwd(where))
         else:
-            f = word_reaches(ctx, w, where, cmd.shell, into)
+            f = word_reaches(ctx, w, where, cmd.shell, into) or (word_reaches(
+                ctx, w, where, cmd.shell, into, True) if ps_linux_native(cmd, inv, w) else None)
             what = '`%s` writes %s' % (rules.bare(cmd), w.text)
             if f is None and config is None:
                 found = glob_config(ctx, w, where, cmd.shell)
@@ -301,9 +304,10 @@ def here_word(cmd, w):
     return w.text == '.' and not w.dyn and cmd.source[w.start:w.end] != '.'
 
 
-def word_reaches(ctx, w, where, shell, into=None):
+def word_reaches(ctx, w, where, shell, into=None, native=False):
     """The copy of the list a write of the path Word `w`, read from `where`, reaches (reaches,
-    glob_reaches); None when it reaches none or the guard cannot place it."""
+    glob_reaches); None when it reaches none or the guard cannot place it. `native`: its path read as pwsh hands it a
+    native program (rules_base.ps_linux_native; a caller reads both ways)."""
     text = sh.home_text(w.text, ctx.home, w.dyn)
     if not text:
         return None
@@ -314,12 +318,12 @@ def word_reaches(ctx, w, where, shell, into=None):
     if hubg.has_glob(text):
         return None
     try:                                        # a DOS wildcard is read as a literal name too
-        p = sh.resolve_path(text, where, shell, ctx.home)
+        p = sh.resolve_path(text, where, shell, ctx.home, native=native)
     except (OSError, ValueError):
         p = None
     if not p:
         return None
-    for t in rules.into_folder(p, w, into, where, ctx.home, shell):
+    for t in rules.into_folder(p, w, into, where, ctx.home, shell, native):
         f = reaches(ctx, t)
         if f is not None:
             return f
@@ -397,7 +401,8 @@ def upstream(ctx, cmd):
                 f = next((x for x in files(ctx) if covers(ctx, w, where, where, jail.real(x))), None) \
                     if where else None
             else:
-                f = word_reaches(ctx, w, where, c.shell)
+                f = word_reaches(ctx, w, where, c.shell) or (word_reaches(ctx, w, where, c.shell, native=True)
+                                                             if ps_linux_native(c, cm.invocation(c), w) else None)
             if f is not None:
                 return f
     if UP_NAMES_RE.search(' '.join(c.text for c in chain) if chain else cmd.text):

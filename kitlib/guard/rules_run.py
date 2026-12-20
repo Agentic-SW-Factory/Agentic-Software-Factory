@@ -14,7 +14,7 @@ from . import paths
 from . import rules_owner
 from . import shell as sh
 from .rules_base import (PS_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES, WIN_OPT_RE, advice_kit, agent_session,
-                         bare, literal_word, ps_args, ps_native_unsure, ps_nest_unsure, quote, refuse,
+                         bare, literal_word, ps_args, ps_linux_native, ps_native_unsure, ps_nest_unsure, quote, refuse,
                          run_lock, same_dir, tail_word)
 
 # ---------------------------------------------------------------- wrapped gates (P16)
@@ -126,16 +126,16 @@ ROOT_VAR_RE = re.compile(r'(?i)^%s{1,2}[\\/]?$' % _ROOT_VAR)       # $env:HOMEDR
 WILD = re.compile(r'[*?\[]')
 
 
-def is_root(text, cwd, ctx=None, shell=None):
+def is_root(text, cwd, ctx=None, shell=None, native=False):
     """True when `text` names a drive or filesystem root, the user's home, or a variable that is
-    one of those; `shell` the shell whose word it is (sh.resolve_path: FileSystem::<drive root> in PS).
-    `~` is ctx.home; with no ctx, or one without a home, sh.home_folder's."""
+    one of those; `shell` the shell whose word it is (sh.resolve_path: FileSystem::<drive root> in PS; `native`: as
+    pwsh hands it a native program). `~` is ctx.home; with no ctx, or one without a home, sh.home_folder's."""
     t = text.strip()
     if not t:
         return False
     if ROOT_VAR_RE.match(t):
         return True
-    p = sh.resolve_path(t, cwd, shell, getattr(ctx, 'home', None))
+    p = sh.resolve_path(t, cwd, shell, getattr(ctx, 'home', None), native=native)
     if not p:
         return False
     if ctx is not None and getattr(ctx, 'home', None) and same_dir(p, ctx.home):
@@ -221,8 +221,10 @@ def search_paths(cmd, inv):
 def root_search(event, ctx, cmd, inv, cwd, role):
     paths, default_cwd = search_paths(cmd, inv) or ([], False)
     where = cmd.cwd
+    # an argument pwsh hands a native program as written (ps_linux_native) is read both ways
     roots = [(w, leaf) for w in paths for parent, leaf in [split_wild(w.text)]
-             if ROOT_VAR_RE.match(parent.strip()) or (not w.dyn and is_root(parent, where, ctx, cmd.shell))]
+             if ROOT_VAR_RE.match(parent.strip()) or (not w.dyn and any(
+                 is_root(parent, where, ctx, cmd.shell, n) for n in {False, ps_linux_native(cmd, inv, w)}))]
     if roots:
         what = '`%s` searches the whole drive or profile from %s. %s' % (
             cmd.text, ', '.join(w.text for w, _ in roots), CACHE_HINT)
