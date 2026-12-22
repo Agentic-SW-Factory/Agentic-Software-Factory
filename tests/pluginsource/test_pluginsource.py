@@ -417,7 +417,7 @@ def push_kit_side(repo):
              'hosts/codex/shell/mcp.linux.json': CODEX_MCP % {'c': 'python3'},
              'hosts/codex/shell/mcp/lock_server.py': 'lock = 1\n',
              'hosts/codex/shell/mcp/blender_server.py': 'y = 1\n',
-             HOOKS_MANIFEST_REL: HOOKS_MANIFEST,
+             HOOKS_MANIFEST_REL: HOOKS_MANIFEST, 'content/skills/core/SKILL.md': 'core\n',
              PACK_ROOT + '/.claude-plugin/plugin.json': PACK_MANIFEST % ('python', SERVER),
              PACK_ROOT + '/.claude-plugin/plugin.linux.json': PACK_MANIFEST % ('python3', SERVER),
              ART + '/SKILL.md': 'art from the kit\n', ART + '/refs/loop.md': 'loop\n',
