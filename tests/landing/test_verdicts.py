@@ -574,7 +574,7 @@ class Queue(QueueCase):
         self.assertIs(type(cm.exception), VE.VerdictError)
         self.assertIn('not a verdict entry', str(cm.exception))
         self.assertTrue(V.drop(self.common, 'kit/b'))    # drop without a tip removes it
-        with self.assertRaises(V.OtherBranch):
+        with self.assertRaises(VE.OtherBranch):
             V.drop(self.common, 'kit/c')                 # it holds kit/C's entry
         good, bad = V.scan(self.common)
         self.assertEqual(([e['branch'] for e in good], [os.path.basename(p) for p, _ in bad]),
@@ -583,7 +583,7 @@ class Queue(QueueCase):
     @windows_only('Windows paths compare without case')
     def test_drop_names_one_file_for_branches_differing_only_in_case(self):
         self.unreadable_and_foreign()
-        with self.assertRaises(V.OtherBranch):
+        with self.assertRaises(VE.OtherBranch):
             V.drop(self.common, 'kit/B')                 # unreadable, and named for kit/b
         self.assertTrue(V.drop(self.common, 'kit/C'))    # kit%2Fc.json holds kit/C's entry
         self.assertTrue(V.drop(self.common, 'kit/b'))
@@ -729,7 +729,7 @@ class Lock(QueueCase):
         wt, first = self.branch('a', {'a.txt': 'a\n'})
         path, _ = V.add(self.common, given('kit/a', first))
         second = self.more(wt, 'a', {'a.txt': 'b\n'})
-        real_load, real_clear = V._load, getattr(V, '_clear_stale', lambda p: None)
+        real_load, real_clear = VE.load, getattr(V, '_clear_stale', lambda p: None)
         racer, failed, seen = [], [], []
         blocked, finished, moved = threading.Event(), threading.Event(), threading.Event()
 
@@ -756,7 +756,7 @@ class Lock(QueueCase):
                 with open(path, encoding='utf-8') as f:
                     seen.append((blocked.is_set(), finished.is_set(), json.load(f)['tip']))
             return got
-        with mock.patch.object(V, '_load', side_effect=load), \
+        with mock.patch.object(VE, 'load', side_effect=load), \
                 mock.patch.object(V, '_clear_stale', side_effect=clear, create=True):
             self.assertTrue(call(first))
         racer[0].join(60)

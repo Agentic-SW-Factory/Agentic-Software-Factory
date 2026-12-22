@@ -499,7 +499,7 @@ class Checks(object):
         if not common:
             return 'its verdict queue cannot be found: %s' % (why or 'no git common dir')
         try:
-            entry = verdicts._load(verdict_entry.entry_path(common, b), b)
+            entry = verdict_entry.load(verdict_entry.entry_path(common, b), b)
         except verdict_entry.VerdictError as e:
             return 'its verdict entry cannot be used: %s' % e
         if entry is None:

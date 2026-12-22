@@ -42,11 +42,13 @@ and, only in an entry carry() moved (a re-add drops it):
 
 add(), carry() and mark_failed() are landing.verdicts'. Nothing here prints or writes.
 """
+import json
 import os
 import re
 import urllib.parse
 
 from kitlib.fs import names
+from kitlib.fs import replace as fsreplace
 from kitlib.git import refs
 
 DIR_NAME = 'kit-verdicts'
@@ -66,6 +68,12 @@ DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
 TEXT_KEYS = ('reviewer', 'reviewer_model', 'reviewer_id', 'author', 'session')
 UTC_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 RANGE_TIP_RE = re.compile(r'^[0-9a-f]{7,64}$')
+RETRIES = 5                 # tries of a read, replace or remove while it fails with PermissionError
+RETRY_SLEEP = 0.2           # seconds between them
+# RETRIES as a wait for kitlib.fs.replace: try k starts at least k-1 pauses in, so the last (at
+# 0.8 s or later) is past this bound and the one before it (at 0.6 s) is not; the half pause is
+# the margin for a slow try.
+REPLACE_WAIT = (RETRIES - 1.5) * RETRY_SLEEP
 
 
 class VerdictError(Exception):
@@ -74,6 +82,10 @@ class VerdictError(Exception):
 
 class BadEntry(VerdictError):
     """The entry (or branch name) given is malformed: nothing was read or written."""
+
+
+class OtherBranch(VerdictError):
+    """The file for the branch named holds another branch's entry."""
 
 
 def _branch_why(branch):
@@ -117,6 +129,28 @@ def queue_dir(common_dir):
 
 def entry_path(common_dir, branch):
     return os.path.join(queue_dir(common_dir), file_name(branch))
+
+
+def load(path, branch):
+    """`entry` read from `path`; None when there is no file. Raises VerdictError when the file
+    cannot be read or is not a well-formed entry for `branch`."""
+    try:
+        text = fsreplace.read_text(path, wait=REPLACE_WAIT, pause=RETRY_SLEEP)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise VerdictError('cannot read %s: %s' % (path, e))
+    try:
+        entry = json.loads(text)
+    except ValueError as e:
+        raise VerdictError('%s is not a verdict entry: %s' % (path, e))
+    why = check(entry)
+    if why:
+        raise VerdictError('%s is not a verdict entry: %s' % (path, why))
+    if entry['branch'] != branch:
+        raise OtherBranch('%s holds the entry of %s, not %s (names that differ only in case share '
+                          'one file on Windows)' % (path, entry['branch'], branch))
+    return entry
 
 
 def reviewer_types(text):
