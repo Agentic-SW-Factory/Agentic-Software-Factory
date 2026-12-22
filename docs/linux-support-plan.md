@@ -32,8 +32,9 @@ it was and is proved with the existing Windows suite.
     (docs/gate-run.md "The workflow contract"), diff-selected: by the owner's call no self-hosted
     Windows job is added. CI adds only strictness: nothing in the landing path reads `kit-ci.yml`'s
     runs until the owner says so (docs/gate-run.md "Owner steps"). Still open: the Linux leg moves
-    to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile; and its live proof
-    (below).
+    to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile. Its live
+    proof is done: green run 51187979593 and red run 51096768825 (attempt 2), with the runner
+    delegating cgroups (`containment: strong (S1)`).
 
 ## Other open work
 
@@ -62,10 +63,6 @@ it was and is proved with the existing Windows suite.
 
 Each is a manual run on a Linux machine (the reference VM below) until CI covers it:
 
-- The Linux CI leg (slice 17), unproven until the owner's runner exists: there, a pushed tip's
-  `linux` job is green on the baseline, its containment line names the tier, its leftovers step
-  finds none; a throwaway branch with one failing test goes red with `NEW FAILURE:` and never
-  lands.
 - A landing end to end on a throwaway repository.
 - The VM's live /sys run (`tests/lock/test_layout_linux.py` `LiveSys`).
 - A timer fires once on the VM, and a cron entry on a box without user systemd.
@@ -84,8 +81,9 @@ After each Claude Code update, re-run the tree-kill probe: the kit's detach and 
 Inferred from the Claude Code 2.1.323 bundle, not yet seen live (the live proof, slice 15):
 its Linux messaging address, a Unix socket under a `cc-socks` folder (`peer.SOCK_DIRS`,
 `SOCK_NAME`), and its `procStart`, a `ps -o lstart` text. Unknown, to probe: its
-managed settings path (`/etc/claude-code`, machine setup step 5), and how the owner's self-hosted
-runner delegates cgroups to the runner user (slice 17).
+managed settings path (`/etc/claude-code`, machine setup step 5). Seen live: the owner's
+self-hosted runner delegates cgroups to the runner user, as run 51187979593 printed
+`containment: strong (S1)` (slice 17).
 
 ## Running tests on the reference VM
 
