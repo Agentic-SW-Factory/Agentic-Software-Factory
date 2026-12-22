@@ -220,9 +220,10 @@ A Codex topic session is the one Codex session that may use the creative pack's 
   judged.
 - **What closes it.** `policy.pack_off` reads the repository's `.kit.json` `packs` (from the
   worktree's main checkout, found from the folder's `.git` file without running git, which the hook's
-  deadline leaves no room for): a pack turned off is refused. So is a `content/packs.json` that is
-  missing or malformed, and a folder the guard cannot place that way; the refusal names the cause.
-  Nothing else the session calls changes.
+  deadline leaves no room for): a pack turned off, a folder the guard cannot place that way and a
+  `.kit.json` it cannot read are refused, and the refusal names the cause. A `content/packs.json`
+  that is missing or malformed opens no pack server either, with the plain `host-tool` refusal
+  (`pack_server` finds no pack). Nothing else the session calls changes.
 - **Where the mark reaches.** The mark is the environment of the topic shell, so every process it
   starts carries it, a `codex exec` run included: such a run gets the same servers. The guard cannot
   tell it from the session.

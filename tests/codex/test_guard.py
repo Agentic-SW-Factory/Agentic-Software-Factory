@@ -500,8 +500,15 @@ class PackServers(Base):
         self.assertIn('turns the creative pack off', d.reason)
 
     def test_a_folder_the_guard_cannot_place_without_git_closes_them(self):
-        d = self.denied(self.call('mcp__blender__blender_open', cwd=self.unplaceable), 'host-tool', role='topic')
+        """git placement is patched to fail the row: pack_off must answer from the filesystem alone."""
+        from kitlib.git import repo
+
+        def no_git(*a, **kw):
+            raise AssertionError('pack_off ran git placement (repo.classify)')
+        with mock.patch.object(repo, 'classify', no_git):
+            d = self.denied(self.call('mcp__blender__blender_open', cwd=self.unplaceable), 'host-tool', role='topic')
         self.assertIn('cannot tell which repository', d.reason)
+        self.assertIn('the guard runs no git here', d.reason)
 
     def test_a_missing_or_malformed_packs_json_closes_them_and_nothing_else(self):
         from kitlib import content as kcontent
