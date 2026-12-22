@@ -19,7 +19,7 @@ from kitlib.launcher import start as kstart
 from kitlib.launcher.settings import LaunchError
 
 # what a brief may not hold: it leaves this machine as written. Looked for outside http(s) URLs
-# (URL): a drive path (Z:\ or Z:/), an MSYS drive path (/z/), a share (\\server\ or //server/),
+# (URL): a drive path (<drive>:\ or <drive>:/), an MSYS drive path (/z/), a share (\\server\ or //server/),
 # ~/, /home/, /Users/, and the home and app-data variables of cmd, PowerShell and sh
 URL = re.compile(r'https?://\S+', re.I)
 LOCAL_PATH = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]'
