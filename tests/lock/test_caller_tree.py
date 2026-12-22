@@ -9,6 +9,7 @@ from unittest import mock
 
 from kitlib.lock import run, store
 
+from tests.lock.helpers import StoreCase, clean_env
 from tests.platform.fakeproc import FakeProc, patched
 from tests.platforms import windows_only
 
@@ -86,9 +87,11 @@ class ExitedShell(unittest.TestCase):
         # shell. The outer shell exited at once with no handle kept on it, so the walk stopped at
         # the stub under it: the run recorded its session but no agent host, and its own session's
         # stop was refused as another session's.
+        # The agent host still runs, but the exited shell's recorded parent is gone: no link.
         table = {ME: FakeProc(400, PWSH, False, 'python.exe'),
                  PWSH: FakeProc(390, SHELL, False, 'bash.exe'),
-                 SHELL: FakeProc(300, GONE, True, None)}
+                 SHELL: FakeProc(300, GONE, True, None),
+                 HOST: FakeProc(200, GONE, False, 'claude.exe')}
         env = {'CLAUDE_CODE_SESSION_ID': 'sess-a'}
         anc, _me = self.booked(table)
         self.assertNotIn([HOST, 200], anc)
@@ -313,6 +316,25 @@ class OrphanRefusal(unittest.TestCase):
     def test_a_tree_or_listing_that_cannot_be_read_books(self):
         self.assertIsNone(self.refusal(mock.Mock(side_effect=OSError('no tree'))))
         self.assertIsNone(self.refusal([[SHELL, 300]], snap=OSError('no listing')))
+
+
+class OrphanBooking(StoreCase):
+    """book() on a scratch store, the walk and listing stubbed: a booking orphan_refusal refuses
+    raises exit 10 (EXIT_REQUIRE) and leaves no record."""
+
+    def test_an_orphaned_booking_is_refused_with_no_record(self):
+        env = clean_env(CLAUDE_CODE_SESSION_ID='sess-a')
+        with mock.patch.object(run, 'own_walk', lambda: [[SHELL, 300]]), \
+                mock.patch.object(store.process, 'snapshot', lambda: OrphanRefusal.SNAP), \
+                mock.patch.object(store, 'agent_hosts', lambda *a: frozenset({'claude.exe'})), \
+                self.assertRaises(store.LockError) as got:
+            run.book('engine-test', 'kit', 'orphan', cores=1, no_wait=True, store=self.store,
+                     env=env)
+        self.assertEqual(got.exception.code, store.EXIT_REQUIRE)
+        self.assertIn('Instead:', str(got.exception))
+        for folder in ('active', 'ended'):
+            path = os.path.join(self.root, folder)
+            self.assertEqual(os.listdir(path) if os.path.isdir(path) else [], [], folder)
 
 
 class SessionHost(unittest.TestCase):
