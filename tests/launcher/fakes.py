@@ -72,6 +72,9 @@ class FakeHost(Host):
         self.open_kw = []           # open_window's keyword arguments, one dict a window (Linux)
         self.ignored, self.mypid, self.uptime = ignored, own_pid, uptime
         self.where, self.homes = None, []      # place()'s kind (None: place() fails the test); home_worktree calls
+        self.common = None                     # place()'s common git folder
+        self.origin, self.fetched = True, []   # on_origin's answer; the folders it was asked of
+        self.clouds, self.cloud_result = [], (0, 'session started\n')   # cloud calls; what cloud returns
 
     def env(self, name):
         return self.environ.get(name)
@@ -95,7 +98,15 @@ class FakeHost(Host):
         if self.where is None:
             raise AssertionError('place(%s) asked with no place set' % folder)
         top = folder if self.where in (gitrepo.MAIN, gitrepo.LINKED) else None
-        return gitrepo.Place(self.where, top, 'fake %s' % self.where, None, None)
+        return gitrepo.Place(self.where, top, 'fake %s' % self.where, None, self.common)
+
+    def on_origin(self, folder):
+        self.fetched.append(folder)
+        return self.origin
+
+    def cloud(self, args, account_folder, cwd, environ):
+        self.clouds.append((list(args), account_folder, cwd, dict(environ)))
+        return self.cloud_result
 
     def home_worktree(self, main, path, whatif=False):
         self.homes.append((main, path, whatif))

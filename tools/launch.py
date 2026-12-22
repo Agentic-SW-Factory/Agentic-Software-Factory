@@ -6,6 +6,7 @@
                  [--predecessor NAME --state FILE] [--checkin FILE] [...]
   launch.py consultant --repo-path DIR [--repo SLUG] [--home-worktree] [--checkin FILE] [...]
   launch.py topic --worktree DIR --brief FILE --slug SLUG [--account N|auto] [--host codex] [--plan] [...]
+  launch.py cloud --repo-path DIR --brief FILE [--account N|auto] [--name N] [--force] [--what-if]
   launch.py plain --account N [--plan]
   launch.py homes (--repo NAME | --repo-path DIR) [--remove NAME] [--what-if]
   launch.py stop --name NAME [--successor NAME] [--pid N] [--dry-run]
@@ -34,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kitlib import kitroot                                         # noqa: E402
 from kitlib.config.types import ConfigError                       # noqa: E402
 from kitlib.pluginsource import layout                             # noqa: E402
-from kitlib.launcher import accounts, handoff, reboot, sessionsettings, settings as S, start, stop, usage, window  # noqa: E402
+from kitlib.launcher import accounts, cloud, handoff, reboot, sessionsettings, settings as S, start, stop, usage, window  # noqa: E402
 from kitlib.launcher.host import Host                               # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
 
@@ -159,6 +160,15 @@ def parser():
     t.add_argument('--host', choices=registry.names(),
                    help='the host the session runs on (default %s); another host refuses --force and the '
                    'flags only a %s session takes (docs/launcher.md "Topic")' % (start.CLI_HOST, start.CLI_HOST))
+
+    cl = sub.add_parser('cloud', help='a cloud (claude.ai/code) session on a linked worktree\'s pushed branch '
+                        '(docs/launcher.md "Cloud")')
+    cl.add_argument('--repo-path', required=True, help="a linked worktree whose HEAD is on origin")
+    cl.add_argument('--brief', required=True, help='the brief file (relative: to the worktree), sent as written')
+    cl.add_argument('--account', default='auto')
+    cl.add_argument('--name', help='the cloud session name (default <repo>-cloud-<branch slug>)')
+    cl.add_argument('--force', action='store_true', help='start on an account at or over ' + str(accounts.HEADROOM_LIMIT) + '%%')
+    cl.add_argument('--what-if', action='store_true', help='print what would run; fetch and start nothing')
 
     pl = sub.add_parser('plain', help='a plain session the owner starts from the hub, in <AGENT_TEMP>/plain-session')
     pl.add_argument('--account', required=True, help='an account number (never auto)')
@@ -311,6 +321,8 @@ def run(a, settings, host):
         return start.topic(settings, host, a.worktree, a.slug, a.brief, a.account, a.model, a.effort,
                            a.autocompact, a.force, a.plan, permission_mode=a.permission_mode, mcp=a.mcp,
                            cli_host=a.host)
+    if a.cmd == 'cloud':
+        return cloud.start(settings, host, a.repo_path, a.brief, a.account, a.name, a.force, a.what_if)
     if a.cmd == 'plain':
         return start.plain(settings, host, a.account, a.plan)
     if a.cmd == 'homes':

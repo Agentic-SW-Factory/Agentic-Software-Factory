@@ -1,6 +1,7 @@
 """What the launcher touches outside its own files, in one object so tests can fake it: the home
 folder, the environment (process first, then the user's registry values), the process list, the
-clock, opening a window, git check-ignore, a folder's git place, the home worktree (home.py),
+clock, opening a window, git check-ignore, whether HEAD is on origin, a `claude --cloud` start
+(cloud.py), a folder's git place, the home worktree (home.py),
 stopping a process by pid and creation time, and recording a new session's pipe (pipes.py).
 """
 import datetime
@@ -47,6 +48,32 @@ class Host(object):
         except (OSError, subprocess.SubprocessError):
             return None
         return {0: True, 1: False}.get(r.returncode)
+
+    def on_origin(self, folder):
+        """True when `folder`'s HEAD is on some origin/* branch after `git fetch origin`, False when
+        on none, None when git could not say (cloud.py: a cloud session clones from GitHub)."""
+        from kitlib.proc import job
+        kw = dict(capture_output=True, text=True, timeout=120, creationflags=job.no_window_flags(0))
+        try:
+            if subprocess.run(['git', '-C', folder, 'fetch', 'origin'], **kw).returncode != 0:
+                return None
+            r = subprocess.run(['git', '-C', folder, 'branch', '-r', '--contains', 'HEAD', '--list', 'origin/*'],
+                               **kw)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        return any(line.strip() for line in r.stdout.splitlines())
+
+    def cloud(self, args, account_folder, cwd, environ):
+        """`claude <args>` (a --cloud start) in `cwd` under `account_folder`, through
+        accounts.Runner: (rc, text). No claude on PATH: a LaunchError."""
+        from kitlib.launcher import accounts
+        from kitlib.launcher.settings import LaunchError
+        runner = accounts.Runner(home=self.home, environ=environ)
+        if not runner.available():
+            raise LaunchError('No claude on PATH: nothing was started.')
+        return runner.run(args, account_folder, cwd=cwd)
 
     def place(self, folder):
         """kitlib.git.repo.classify(folder): MAIN, LINKED, NONE or UNKNOWN, and the work tree's top."""

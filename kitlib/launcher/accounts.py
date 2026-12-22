@@ -597,12 +597,13 @@ class Runner(object):
     def available(self):
         return bool(self.claude)
 
-    def run(self, args, folder):
-        """(rc, output text); rc None when claude could not start or ran past the timeout."""
+    def run(self, args, folder, cwd=None):
+        """(rc, output text); rc None when claude could not start or ran past the timeout. cwd: the
+        folder it runs in (None: this process's)."""
         try:
             r = self.run_proc([self.claude] + list(args), env=env_for(folder, self.home, self.environ),
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=self.timeout,
+                              stderr=subprocess.STDOUT, timeout=self.timeout, cwd=cwd,
                               creationflags=job.no_window_flags(0))
         except subprocess.TimeoutExpired:
             return None, 'claude ran past %d s' % self.timeout
