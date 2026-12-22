@@ -79,12 +79,6 @@ CODE_CHECKS = ('scope', 'done-when', 'defects', 'tests', 'copies', 'home', 'reus
 DESIGN_CHECKS = ('home', 'reuse', 'cause', 'scope', 'size', 'contract', 'layering')
 DESIGN_REVIEWER = 'analyst'         # the agent type whose design review approves a branch (design_said)
 CHECK_STATES = ('PASS', 'FAIL', 'N/A')
-RETRIES = 5                 # tries of a read, replace or remove while it fails with PermissionError
-RETRY_SLEEP = 0.2           # seconds between them
-# RETRIES as a wait for kitlib.fs.replace: try k starts at least k-1 pauses in, so the last (at
-# 0.8 s or later) is past this bound and the one before it (at 0.6 s) is not; the half pause is
-# the margin for a slow try.
-REPLACE_WAIT = (RETRIES - 1.5) * RETRY_SLEEP
 LOCK_NAME = '.queue.lock'
 LOCK_WAIT_S = 10.0          # how long add, drop and mark_failed wait for the queue lock
 LOCK_STALE_S = 60.0         # a lock file older than this was left by a crash
@@ -117,10 +111,6 @@ class LightReview(ve.BadEntry):
 
 class TipMismatch(ve.VerdictError):
     """The tip to queue is not the branch's head (or the branch does not exist)."""
-
-
-class OtherBranch(ve.VerdictError):
-    """The file for the branch named holds another branch's entry."""
 
 
 class CarryRefused(ve.VerdictError):
@@ -886,35 +876,13 @@ def _retry(fn, *args):
     """fn(*args), tried RETRIES times RETRY_SLEEP apart while it fails with PermissionError. Kept
     for drop()'s remove: a file already gone is False there, where kitlib.fs.replace.remove
     returns as on success."""
-    for i in range(RETRIES):
+    for i in range(ve.RETRIES):
         try:
             return fn(*args)
         except PermissionError:          # Windows: another process holds the file a moment
-            if i == RETRIES - 1:
+            if i == ve.RETRIES - 1:
                 raise
-            time.sleep(RETRY_SLEEP)
-
-
-def _load(path, branch):
-    """`entry` read from `path`; None when there is no file. Raises VerdictError when the file
-    cannot be read or is not a well-formed entry for `branch`."""
-    try:
-        text = fsreplace.read_text(path, wait=REPLACE_WAIT, pause=RETRY_SLEEP)
-    except FileNotFoundError:
-        return None
-    except OSError as e:
-        raise ve.VerdictError('cannot read %s: %s' % (path, e))
-    try:
-        entry = json.loads(text)
-    except ValueError as e:
-        raise ve.VerdictError('%s is not a verdict entry: %s' % (path, e))
-    why = ve.check(entry)
-    if why:
-        raise ve.VerdictError('%s is not a verdict entry: %s' % (path, why))
-    if entry['branch'] != branch:
-        raise OtherBranch('%s holds the entry of %s, not %s (names that differ only in case share '
-                          'one file on Windows)' % (path, entry['branch'], branch))
-    return entry
+            time.sleep(ve.RETRY_SLEEP)
 
 
 def _clear_stale(path):
@@ -964,7 +932,7 @@ def _locked(common_dir):
         yield
     finally:
         try:
-            fsreplace.remove(lock, wait=REPLACE_WAIT, pause=RETRY_SLEEP)
+            fsreplace.remove(lock, wait=ve.REPLACE_WAIT, pause=ve.RETRY_SLEEP)
         except OSError:                  # left to the stale-lock rule
             pass
 
@@ -979,7 +947,7 @@ def _write(path, entry):
                 f.write(json.dumps(entry, sort_keys=True, indent=1) + '\n')
                 f.flush()               # on disk before the replace: a crash never leaves NUL bytes
                 os.fsync(f.fileno())
-            fsreplace.replace(tmp, path, wait=REPLACE_WAIT, pause=RETRY_SLEEP)
+            fsreplace.replace(tmp, path, wait=ve.REPLACE_WAIT, pause=ve.RETRY_SLEEP)
         finally:
             if os.path.exists(tmp):
                 os.remove(tmp)
@@ -1051,7 +1019,7 @@ def add(common_dir, entry, now=None, seen=None, said=None, follow_ups=None, new=
     stored = dict(entry, records=list(entry['records']), queued_utc=utc(now), state=ve.QUEUED,
                   last_result=None)
     with _locked(common_dir):
-        _load(path, branch)              # an unreadable entry, or another branch's, is not replaced
+        ve.load(path, branch)           # an unreadable entry, or another branch's, is not replaced
         return _write(path, stored), stored
 
 
@@ -1068,7 +1036,7 @@ def carry(common_dir, root, branch, base, now=None, checker=None):
     the check to run (default kitlib.landing.carry.check); `now`: a datetime for carried.utc."""
     path = ve.entry_path(common_dir, branch)
     with _locked(common_dir):
-        entry = _load(path, branch)
+        entry = ve.load(path, branch)
     if entry is None:
         return None
     if entry['state'] != ve.QUEUED:
@@ -1092,7 +1060,7 @@ def carry(common_dir, root, branch, base, now=None, checker=None):
     if why:
         raise CarryRefused('the carry check gave facts that are not a carried record: %s' % why)
     with _locked(common_dir):
-        if _load(path, branch) != entry:
+        if ve.load(path, branch) != entry:
             raise ve.VerdictError('the verdict of %s changed while its carry was checked: run carry '
                                'again' % branch)
         if head_of(common_dir, branch) != head:
@@ -1129,8 +1097,8 @@ def _scan(folder, names):
             bad.append((path, 'not a name a verdict entry file has; %s' % BY_HAND))
             continue
         try:
-            entry = _load(path, branch)
-        except OtherBranch as e:             # drop refuses it
+            entry = ve.load(path, branch)
+        except ve.OtherBranch as e:          # drop refuses it
             bad.append((path, '%s; %s' % (e, BY_HAND)))
             continue
         except ve.VerdictError as e:
@@ -1168,8 +1136,8 @@ def drop(common_dir, branch, tip=None):
     path = ve.entry_path(common_dir, branch)
     with _locked(common_dir):
         try:
-            entry = _load(path, branch)
-        except OtherBranch:
+            entry = ve.load(path, branch)
+        except ve.OtherBranch:
             raise
         except ve.VerdictError:
             if tip is not None:
@@ -1179,8 +1147,8 @@ def drop(common_dir, branch, tip=None):
             except OSError as e:
                 raise ve.VerdictError('cannot list %s: %s' % (os.path.dirname(path), e))
             if os.path.basename(path) not in names:
-                raise OtherBranch('%s is not named for %s (names that differ only in case share '
-                                  'one file on Windows): nothing removed' % (path, branch))
+                raise ve.OtherBranch('%s is not named for %s (names that differ only in case share '
+                                     'one file on Windows): nothing removed' % (path, branch))
         else:
             if entry is None or (tip is not None and entry['tip'] != tip):
                 return False
@@ -1201,7 +1169,7 @@ def mark_failed(common_dir, branch, why, tip=None):
         raise ve.VerdictError('say why the landing failed')
     path = ve.entry_path(common_dir, branch)
     with _locked(common_dir):
-        entry = _load(path, branch)
+        entry = ve.load(path, branch)
         if entry is None or (tip is not None and entry['tip'] != tip):
             return False
         entry.update(state=ve.FAILED, last_result=why.strip())

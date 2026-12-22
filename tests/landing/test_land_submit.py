@@ -434,7 +434,7 @@ class NamedReview(SubmitCase):
         self.assert_nothing_written(out, detach, [BRANCH])
 
     def test_an_entry_that_cannot_be_used_is_refused(self):
-        """A queue file holding another branch's entry (verdicts.OtherBranch) or no entry at all
+        """A queue file holding another branch's entry (verdict_entry.OtherBranch) or no entry at all
         (verdicts.VerdictError) is REFUSED by name, whatever the ids, with nothing written."""
         _, tip = self.branch('feature', {'a.py': 'a\n'})
         self.queue(BRANCH, tip)

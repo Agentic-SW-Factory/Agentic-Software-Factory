@@ -111,7 +111,6 @@ from kitlib.fs import atomic
 from kitlib.gate import detached
 from kitlib.gate import pin
 from kitlib.gate import result
-from kitlib.landing import verdicts
 from kitlib.git import repo
 from kitlib.proc import process
 from kitlib.records import gate_ok, verdict_entry
@@ -397,7 +396,7 @@ def named_review(root, branches, tips, given, again=None):
     entries = []
     for b, t in zip(branches, tips):
         try:
-            e = verdicts._load(verdict_entry.entry_path(common, b), b)
+            e = verdict_entry.load(verdict_entry.entry_path(common, b), b)
         except verdict_entry.VerdictError as x:
             return _refused([], 'the verdict entry of %s cannot be used: %s' % (b, x))
         if e is None:
@@ -547,7 +546,7 @@ def review_lines(root, branches, tips):
     lines = []
     for b, t in zip(branches, tips):
         try:
-            e = verdicts._load(verdict_entry.entry_path(common, b), b)
+            e = verdict_entry.load(verdict_entry.entry_path(common, b), b)
         except verdict_entry.VerdictError:
             continue
         if e is None or e['state'] != verdict_entry.QUEUED or e['tip'].lower() != t.lower():
