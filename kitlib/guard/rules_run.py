@@ -11,9 +11,10 @@ from kitlib.git import repo
 
 from . import commands as cm
 from . import paths
+from . import rules_owner
 from . import shell as sh
 from .rules_base import (PS_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES, WIN_OPT_RE, advice_kit, agent_session,
-                         bare, literal_word, ps_args, ps_native_unsure, ps_nest_unsure, quote, refuse,
+                         bare, literal_word, ps_args, ps_linux_native, ps_native_unsure, ps_nest_unsure, quote, refuse,
                          run_lock, same_dir, tail_word)
 
 # ---------------------------------------------------------------- wrapped gates (P16)
@@ -105,9 +106,11 @@ def gate_runs_nothing(inv):
     reads land and wait-result only there) and has a literal -h, --help, --plan or --measure: it
     runs no gate step and takes no lock, so a pipe changes nothing (docs/guard-fallback.md "Kit tools may be piped")."""
     found = cm.tool_at(inv)
-    if not found:
-        return False
-    rest = found[2]
+    return bool(found) and gate_words_nothing(found[2])
+
+
+def gate_words_nothing(rest):
+    """gate_runs_nothing on gate.py's words `rest`."""
     if not rest or rest[0].dyn or rest[0].synth or not rest[0].text.startswith('-'):
         return False
     return any(not a.dyn and not a.synth and a.text in GATE_NOTHING for a in rest)
@@ -123,16 +126,16 @@ ROOT_VAR_RE = re.compile(r'(?i)^%s{1,2}[\\/]?$' % _ROOT_VAR)       # $env:HOMEDR
 WILD = re.compile(r'[*?\[]')
 
 
-def is_root(text, cwd, ctx=None, shell=None):
+def is_root(text, cwd, ctx=None, shell=None, native=False):
     """True when `text` names a drive or filesystem root, the user's home, or a variable that is
-    one of those; `shell` the shell whose word it is (sh.resolve_path: FileSystem::<drive root> in PS).
-    `~` is ctx.home; with no ctx, or one without a home, sh.home_folder's."""
+    one of those; `shell` the shell whose word it is (sh.resolve_path: FileSystem::<drive root> in PS; `native`: as
+    pwsh hands it a native program). `~` is ctx.home; with no ctx, or one without a home, sh.home_folder's."""
     t = text.strip()
     if not t:
         return False
     if ROOT_VAR_RE.match(t):
         return True
-    p = sh.resolve_path(t, cwd, shell, getattr(ctx, 'home', None))
+    p = sh.resolve_path(t, cwd, shell, getattr(ctx, 'home', None), native=native)
     if not p:
         return False
     if ctx is not None and getattr(ctx, 'home', None) and same_dir(p, ctx.home):
@@ -218,8 +221,10 @@ def search_paths(cmd, inv):
 def root_search(event, ctx, cmd, inv, cwd, role):
     paths, default_cwd = search_paths(cmd, inv) or ([], False)
     where = cmd.cwd
+    # an argument pwsh hands a native program as written (ps_linux_native) is read both ways
     roots = [(w, leaf) for w in paths for parent, leaf in [split_wild(w.text)]
-             if ROOT_VAR_RE.match(parent.strip()) or (not w.dyn and is_root(parent, where, ctx, cmd.shell))]
+             if ROOT_VAR_RE.match(parent.strip()) or (not w.dyn and any(
+                 is_root(parent, where, ctx, cmd.shell, n) for n in {False, ps_linux_native(cmd, inv, w)}))]
     if roots:
         what = '`%s` searches the whole drive or profile from %s. %s' % (
             cmd.text, ', '.join(w.text for w, _ in roots), CACHE_HINT)
@@ -334,44 +339,114 @@ PS_SPLIT_C_RE = re.compile(r'(?:^|[\s"])-(?:-|\S*C)')
 
 
 def kit_tool_dir(event, ctx, cmd, inv, cwd):
-    """(Word, path) of the one literal absolute -C <dir> (or -C<dir>) a kit tool (kit_script) is
-    given, which is the checkout it acts on, or None. Only for a python that PowerShell runs
-    directly (not Start-Process), on no PowerShell line around it with a word it may hand on as
-    other than one argument, and only when no such word comes before the -C value or, after it,
-    may split into a word argparse reads as another -C (PS_SPLIT_C_RE); a second -C, or a --root,
-    is none either."""
+    """(Word, path) of the one checkout a kit tool (kit_script) that PowerShell runs as python directly (not
+    Start-Process) is given by a literal -C (kit_tool_dirs), or None: none, more than one, or one it cannot read."""
     if inv is None or inv.via is not None or not cm.PYTHON_RE.match(inv.name or '') or ps_nest_unsure(cmd):
         return None
     found = cm.python_script(inv)
     if not found or not kit_script(ctx, cmd, inv.args[found[0]], cwd, event):
         return None
-    args = inv.args
-    marks = [k for k, w in enumerate(args) if k > found[0] and
-             (w.text.startswith('-C') or w.text.split('=')[0] in ('--r', '--ro', '--roo', '--root'))]
-    if len(marks) != 1 or args[marks[0]].text.startswith('--'):
+    dirs, unreadable = kit_tool_dirs(event, ctx, cmd, inv, cwd, cm.base_name(inv.args[found[0]].text),
+                                     inv.args[found[0] + 1:])
+    return dirs[0][:2] if not unreadable and len(dirs) == 1 and dirs[0][0] is not None else None
+
+
+# The kit's tools by what they act on (docs/guard-rules.md "Rules", kit tools): a reader writes nothing in its -C
+# checkout (backlog and ledger write only the record store and ledger folder, which their own rules judge); every
+# other kit tool (kitlib.kitcmd SHARED and KIT_ONLY, and kit_stubs, but kit itself) is a writer, whose checkout the
+# write jail judges. tests/guard/test_kit_tool_forms.py KitToolLists keeps the two lists whole.
+KIT_TOOL_READS = frozenset('%s.py' % n for n in (
+    'checkout_guard', 'codemap', 'doc_budget', 'doc_index', 'landed', 'machine_paths', 'module_deps', 'pieces',
+    'review_pack', 'tool_deps', 'trailers', 'worktree_paths', 'backlog', 'ledger'))
+KIT_TOOL_WRITES = frozenset('%s.py' % n for n in (
+    'commit', 'coord_state', 'daily_full', 'forbidden', 'gate', 'land', 'linux_vm', 'module_map', 'new_worktree',
+    'pin_bump', 'preflight', 'promote', 'pytests', 'quality_scorecard', 'redfirst', 'stack_skill', 'sync_base',
+    'verdict', 'worktree_remove', 'agent_roster', 'agent_temp_init', 'agent_view', 'auto_tasks', 'allow_rules',
+    'backlog_audit', 'maint_lint', 'branch_overlap', 'delegated', 'hub', 'kit_tests', 'launch', 'lock_release_check',
+    'machine_lock', 'machine_setup', 'no_window', 'pm_data', 'plugin_refresh', 'render_content',
+    'worktree_sweep_task', 'stray_restore', 'ci_ratchet', 'node', 'account_inventory', 'pinned_feed', 'kit_stubs'))
+# a coordinator's landing tools, the one kit use of a pack's main checkout (rules_edit.write_jail's pack_land)
+PACK_LAND_TOOLS = ('land.py', 'verdict.py', 'new_worktree.py', 'worktree_remove.py')
+SCRIPT_CHECKOUT = ('agent_roster.py', 'render_content.py', 'lock_release_check.py')   # -C's default: the script's
+HAND_PARSED = ('worktree_remove.py', 'redfirst.py')     # they read a -C after a `--` too
+ROOT_OPTS = ('--r', '--ro', '--roo', '--root')          # machine_paths' -C alias, argparse abbreviations
+
+
+def kit_writer(inv):
+    """(the tool's lower-case .py name, its Words) when `inv` runs a kit tool that writes (KIT_TOOL_WRITES), in any
+    form rules_owner reads a run by (python's script, -m and -m runpy, a .py as the program, an opener, the kit
+    command, a computed folder; the bare program `gate` as gate.py), a lookalike name too; else None: another
+    program, a reader, a gate run that runs nothing (gate_words_nothing), and Start-Process, whose words the guard
+    does not read whole (its own unread route stays). xargs is read: its input is words kit_tool_dirs cannot read."""
+    if inv is None or inv.via == 'start-process':
         return None
-    k = marks[0]
-    w = args[k]
-    if w.text == '-C':
-        if k + 1 >= len(args):
-            return None
-        value, last = args[k + 1], k + 1
-    else:
-        value, last = tail_word(w, w.text[2:]), k
-    if value.dyn or not value.text or not (value.text.startswith(('/', '\\')) or
-                                           ntpath.splitdrive(value.text)[0]):
+    run = rules_owner.script_run(inv) or rules_owner.computed_script(inv)
+    name = run and ('gate.py' if run[0].lower() == 'gate' else run[0].lower())
+    if not name or name not in KIT_TOOL_WRITES or (name == 'gate.py' and gate_words_nothing(list(run[1]))):
         return None
-    words = [inv.word] + list(args) if inv.word is not None else list(args)
-    cut = len(words) - (len(args) - last)
+    return name, list(run[1])
+
+
+def pack_land(name, words):
+    """True when the kit tool `name` with its Words `words` is one of PACK_LAND_TOOLS, or gate.py's wait-result."""
+    return name in PACK_LAND_TOOLS or (name == 'gate.py' and bool(words) and not words[0].dyn and
+                                       words[0].text == 'wait-result')
+
+
+def kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words):
+    """([(Word, path, from_c)], unreadable): the checkouts the kit tool `name` run by `inv` acts on, from its Words
+    `words`. Each literal -C <v>, -C<v> or -C=<v> (machine_paths' --root forms too), read from the command's
+    directory, up to a literal `--` (but for HAND_PARSED); with none, the folder the command runs in (Word None,
+    from_c False), or for SCRIPT_CHECKOUT the checkout holding the script (from_c True). One it cannot read (a
+    computed value, a relative one in an unknown directory) and the words xargs adds set unreadable. On PowerShell,
+    none at all and unreadable when a line around it holds a word 5.1 may hand on as other than one argument
+    (ps_nest_unsure), one comes before the tool's words or its last -C, or one after that may split into a word read
+    as a -C (PS_SPLIT_C_RE)."""
+    full = [inv.word] + list(inv.args) if inv.word is not None else list(inv.args)
+    start = next((i for i, x in enumerate(full) if words and x is words[0]), len(full))
+    home, base = getattr(ctx, 'home', None), cmd.cwd   # None after an unknown cd: no relative -C is read
+    out, unreadable, marked, last, k = [], inv.via == 'xargs', False, -1, 0
+    while k < len(words):
+        w, t = words[k], words[k].text
+        if t == '--' and not w.dyn and name not in HAND_PARSED:
+            break
+        root = name == 'machine_paths.py' and t.split('=')[0] in ROOT_OPTS
+        if t == '-C' or (root and '=' not in t):
+            value, last = (words[k + 1] if k + 1 < len(words) else None), k + 1
+        elif t.startswith('-C') or root:
+            value, last = tail_word(w, t.split('=', 1)[1] if t.startswith('-C=') or root else t[2:]), k
+        else:
+            k += 1
+            continue
+        marked = True
+        path = value is not None and not value.dyn and value.text and sh.resolve_path(value.text, base, cmd.shell, home)
+        if path:
+            out.append((value, path, True))
+        unreadable, k = unreadable or not path, last + 1
     if cmd.shell == sh.PS:
-        if any(ps_native_unsure(x) for x in words[:cut + 1]):
-            return None
-        after = words[cut + 1:]
+        after = words[last + 1:]
         first = next((i for i, x in enumerate(after) if ps_native_unsure(x)), None)
-        if first is not None and any(PS_SPLIT_C_RE.search(x.text) for x in after[first:]):
-            return None
-    path = sh.resolve_path(value.text, cmd.cwd or cwd, cmd.shell, getattr(ctx, 'home', None))
-    return (value, path) if path else None
+        if ps_nest_unsure(cmd) or any(ps_native_unsure(x) for x in full[:start] + words[:last + 1]) or \
+                (first is not None and any(PS_SPLIT_C_RE.search(x.text) for x in after[first:])):
+            return [], True
+    if marked:
+        return out, unreadable
+    if name in SCRIPT_CHECKOUT:
+        top = script_checkout(ctx, cmd, inv, cwd, name, full)
+        return ([(None, top, True)], unreadable) if top else ([], True)
+    return ([(None, cmd.cwd, False)], unreadable) if cmd.cwd else ([], True)
+
+
+def script_checkout(ctx, cmd, inv, cwd, name, full):
+    """The checkout holding the kit tool `name`'s script (its folder's parent): the kit's for the kit command, the
+    command's directory for -m; None when the script's word is computed or does not resolve."""
+    if inv.name == cm.KIT:
+        return ctx.kit
+    w = next((x for x in full if cm.base_name(x.text) in (name, cm.KIT_SCRIPT)), None)
+    if w is None:
+        return cmd.cwd
+    path = None if w.dyn else sh.resolve_path(w.text, cmd.cwd, cmd.shell, getattr(ctx, 'home', None))
+    return path and os.path.dirname(os.path.dirname(path))
 
 
 def heavy(event, ctx, cmd, inv, cwd, role):

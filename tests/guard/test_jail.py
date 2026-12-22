@@ -9,10 +9,12 @@ import tempfile
 import unittest
 from unittest import mock
 
+from hosts.codex.adapter.host import ADAPTER as CODEX
 from kitlib import kitroot
 from kitlib import config as kconfig
 from kitlib import guard
 from kitlib.git import repo
+from kitlib.hookrun import main as hookrun
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import context, jail, modes, rules
 from kitlib.guard import shell as sh
@@ -631,8 +633,8 @@ class RepoGroups(Base):
 class PackRepos(Base):
     """Pack repos (docs/guard-jail-roles.md "Write jail"): a session of a repository whose .kit.json writes a
     pack true reaches the linked worktrees under that pack's main checkout (the machine config's plugin_packs)
-    for file writes and git that changes the checkout, never its main checkout; a kit tool's -C is judged
-    group-only; the pack's read-only and add-only data roots only deny."""
+    for file writes, git that changes the checkout and a kit tool's checkout, never its main checkout (but a
+    coordinator's pack-landing tools: KitToolCheckouts); the pack's read-only and add-only data roots only deny."""
     SUB, DEEP_MAIN = dict(), dict(env=DEEP, sub=False)
 
     def pack(self, packs=True, table=None):
@@ -690,16 +692,20 @@ class PackRepos(Base):
         self.jailed(self.run_bash('git -C "%s" worktree add "%s" -b pack/y'
                                   % (W.fwd(self.w.wt), W.fwd(os.path.join(self.w.peer_wt, 'x')))))
 
-    def test_a_kit_tools_checkout_is_judged_group_only(self):
+    def test_a_kit_tools_checkout_reaches_a_pack_worktree(self):
+        """A kit tool's -C in a pack worktree passes as a file write there does (sibling with packs), on the
+        PowerShell-unsure route too, from a linked worktree and from the main checkout."""
         W.deny_softened()                       # unplaced warns by default (test_cheap.py)
         self.addCleanup(W.allow_unplaced)
         self.pack()
         kit, pw = W.fwd(self.w.kit_dir), W.fwd(self.w.peer_wt)
-        for text in ("python %s/tools/new_worktree.py -C '%s' kit/x --base 'a \"b\" c'" % (kit, pw),
-                     "python %s/tools/backlog.py -C '%s' show 'a \"b\" c'" % (kit, pw),
-                     "python %s/tools/commit.py -C '%s' -m 'a \"b\" c' x.py" % (kit, pw)):
-            with self.subTest(text):
-                self.jailed(self.run_ps(text), 'unplaced')
+        for cwd in (self.w.wt, self.w.main):
+            for text in ("python %s/tools/new_worktree.py -C '%s' kit/x --base 'a \"b\" c'" % (kit, pw),
+                         "python %s/tools/backlog.py -C '%s' show 'a \"b\" c'" % (kit, pw),
+                         "python %s/tools/commit.py -C '%s' -m 'a \"b\" c' x.py" % (kit, pw),
+                         "python %s/tools/commit.py -C '%s' -m x x.py" % (kit, pw)):
+                with self.subTest(text, cwd=cwd):
+                    self.allowed(self.run_ps(text, cwd=cwd))
 
     def test_a_packs_read_only_root_holds_and_its_open_root_is_not_given(self):
         self.pack()
@@ -727,6 +733,208 @@ class PackRepos(Base):
                 self.assertFalse(jail.pack_top(ctx, target, self.w.main))
         self.pack(table={'creative': self.w.main})          # the session's own main checkout is no pack
         self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
+
+
+TOOL_INSTEAD = 'Run this call from a session in that repository.'
+PACK_COORD = ("A pack's main checkout takes only your landing tools (land, verdict, new_worktree, worktree_remove, "
+              "gate wait-result); run other tools in a pack worktree or from a session in that repository.")
+PACK_OTHER = ("A pack's main checkout takes only the coordinator's landing tools (land, verdict, new_worktree, "
+              "worktree_remove, gate wait-result): report it to your coordinator.")
+SCRIPT_INSTEAD = 'Add -C <your checkout> to the call: with no -C it acts on the checkout that holds its script.'
+
+
+class KitToolCheckouts(Base):
+    """A kit tool that writes (rules_run.KIT_TOOL_WRITES) acts on each checkout a literal -C names, or with none on
+    the folder it runs in: one outside the session's own repository is judged by the write jail, firm, in every form
+    the guard reads a kit tool by (docs/guard-jail-roles.md "Write jail", kit tools). The examples run from a
+    subagent in wt; peer is another repository, pw its linked worktree."""
+    pack = PackRepos.pack
+
+    def setUp(self):
+        Base.setUp(self)
+        self.COORD = dict(env=COORDINATOR, sub=False, cwd=self.w.main)
+        self.kit, self.peer, self.pw = W.fwd(self.w.kit_dir), W.fwd(self.w.peer), W.fwd(self.w.peer_wt)
+
+    def tool(self, name, rest):
+        return 'python "%s/tools/%s.py" %s' % (self.kit, name, rest.format(peer=self.peer, pw=self.pw, kit=self.kit,
+                                                                           main=W.fwd(self.w.main), wt=W.fwd(self.w.wt),
+                                                                           sib=W.fwd(self.w.sib)))
+
+    def call(self, shell, text, **kw):
+        return (self.run_bash if shell == 'bash' else self.run_ps)(text, **kw)
+
+    def refused(self, rows, instead=TOOL_INSTEAD, **kw):
+        for shell, text in rows:
+            with self.subTest(text, shell=shell, **{k: v for k, v in kw.items() if k != 'cwd'}):
+                d = self.jailed(self.call(shell, text, **kw))
+                if instead is not None:
+                    self.assertEqual(d.instead, instead)
+
+    def passed(self, rows, **kw):
+        for shell, text in rows:
+            with self.subTest(text, shell=shell):
+                self.allowed(self.call(shell, text, **kw))
+
+    def test_each_form_of_a_writer_toward_another_repository_is_refused(self):
+        kit, peer, pw = self.kit, self.peer, self.pw
+        self.refused([
+            ('bash', self.tool('new_worktree', '-C "{peer}" kit/x')),
+            ('ps', "python '%s/tools/new_worktree.py' -C '%s' kit/x" % (kit, peer)),
+            ('ps', "& '%s/tools/new_worktree.py' -C '%s' kit/x" % (kit, peer)),
+            ('bash', 'start "%s/tools/new_worktree.py" -C "%s" kit/x' % (kit, peer)),
+            ('ps', "ii '%s/tools/new_worktree.py' -C '%s' kit/x" % (kit, peer)),
+            ('bash', 'python -m tools.commit -C "%s" -m x a.py' % pw),
+            ('bash', 'python -m runpy tools.commit -C "%s" -m x a.py' % pw),
+            ('bash', 'kit sync_base -C "%s" abc123' % pw),
+            ('bash', 'kit verdict add -C "%s" kit/x' % peer),
+            ('bash', 'python "%s/tools/kit.py" gate -C "%s"' % (kit, pw)),
+            ('bash', 'python "$K/tools/commit.py" -C "%s" -m x a.py' % peer),
+            # -C spellings: relative, attached with =, a second -C, a --r word (land's --reviewed-by)
+            ('bash', self.tool('commit', '-C ../../../../peer -m x a.py')),
+            ('bash', self.tool('commit', '-C="{peer}" -m x a.py')),
+            ('bash', self.tool('new_worktree', '-C "{wt}" -C "{peer}" kit/x')),
+            ('bash', self.tool('land', '-C "{peer}" --submit kit/x --r agent')),
+            # a lookalike name, gate's runs, read modes of a writer, former readers and KIT_ONLY tools
+            ('bash', 'python "%s/scripts/commit.py" -C "%s" -m x a.py' % (W.fwd(self.w.wt), peer)),
+            ('bash', self.tool('gate', '-C "{peer}"')),
+            ('bash', self.tool('gate', '-C "{peer}" land kit/x')),
+            ('bash', 'gate -C "%s"' % peer),
+            ('bash', self.tool('land', '-C "{peer}" --queue')),
+            ('bash', self.tool('verdict', 'list -C "{peer}"')),
+            ('bash', self.tool('worktree_remove', '-C "{peer}" --classify')),
+            ('bash', self.tool('preflight', '-C "{peer}" --fetch')),
+            ('bash', self.tool('stray_restore', '-C "{peer}" --apply')),
+            # `--`: argparse reads no -C after it, worktree_remove's own parser does
+            ('bash', self.tool('commit', '-C "{peer}" -m x -- a.py')),
+            ('bash', self.tool('worktree_remove', '--abandon x -- -C "{peer}"')),
+            # PowerShell may hand the words on otherwise, but not the -C: a firm refusal, not unplaced
+            ('ps', "python '%s/tools/commit.py' -C '%s' -m 'a \"b\" c' x.py" % (kit, peer)),
+            ('ps', "python '%s/tools/commit.py' -C=%s -m 'a \"b\" c' x.py" % (kit, peer)),
+            ('ps', "kit commit -C '%s' -m '' x.py" % peer),         # (kit.cmd: a quote is cmd-reparse's)
+            ('ps', "& '%s/tools/commit.py' -C '%s' -m '' x.py" % (kit, peer))])
+
+    def test_with_no_c_the_folder_it_runs_in_is_judged(self):
+        d = self.jailed(self.run_bash('cd "%s"; %s' % (self.pw, self.tool('commit', '-m x a.py'))))
+        self.assertTrue(d.instead.startswith('cd '), d.instead)
+        self.assertIn(W.fwd(self.w.wt), W.fwd(d.instead))
+        # render_content's checkout is its script's own: the kit export, outside every jail and no repository
+        self.refused([('bash', self.tool('render_content', '--write'))], instead=SCRIPT_INSTEAD)
+        self.passed([('bash', self.tool('hub', 'questions list')), ('bash', self.tool('machine_lock', 'status'))])
+        # not a kit tool: GitHub's hub, node, from a foreign folder
+        self.passed([('bash', 'cd "%s"; node x.js' % self.peer), ('bash', 'cd "%s"; hub pr list' % self.peer)])
+
+    def test_xargs_input_adds_no_checkout_the_literal_ones_are_judged(self):
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        self.refused([('bash', 'echo x | xargs ' + self.tool('new_worktree', '-C "{peer}" kit/x')),
+                      ('bash', 'echo x | xargs python "%s/tools/kit.py" commit -C "%s" -m x' % (self.kit, self.pw))])
+        d = self.jailed(self.run_bash('cd "%s"; echo x | xargs %s' % (self.pw, self.tool('commit', '-m x'))))
+        self.assertTrue(d.instead.startswith('cd '), d.instead)
+        self.passed([('bash', 'echo x | xargs ' + self.tool('commit', '-C "{wt}" -m x'))])
+
+    def test_a_relative_c_after_an_unknown_cd_is_not_read_from_the_session_folder(self):
+        """`cd $x` leaves the folder unknown: a relative -C names no checkout the guard can judge (a known limit),
+        never one read from the session's folder; a literal absolute one in the same call still is."""
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        rel = '-C ../../../../peer'
+        d = self.run_bash('cd $X; ' + self.tool('commit', rel + ' -m x a.py'))
+        self.assertIsNone(d, d and d.reason)
+        self.refused([('bash', 'cd $X; ' + self.tool('commit', rel + ' -C "{peer}" -m x a.py'))])
+        # PowerShell-unsure: no firm refusal of a folder it cannot read; the unread route holds it as unplaced
+        self.jailed(self.run_ps("cd $X; python '%s/tools/commit.py' %s -m 'a \"b\" c' x.py" % (self.kit, rel)),
+                    'unplaced')
+
+    def test_the_instead_for_a_c_holds_no_rewrite(self):
+        d = self.jailed(self.run_bash(self.tool('commit', '-C "{peer}" -m x a.py')))
+        self.assertEqual(d.instead, TOOL_INSTEAD)
+        self.assertNotIn('-C', d.instead)
+        self.assertIn(self.peer, W.fwd(d.reason))
+
+    def test_own_repository_readers_and_read_modes_pass(self):
+        W.deny_softened()                       # no unplaced or main-checkout rule either
+        self.addCleanup(W.allow_unplaced)
+        self.passed([
+            ('bash', self.tool('new_worktree', '-C "{main}" kit/x')),
+            ('bash', self.tool('land', '-C "{main}" --submit kit/x')),
+            ('bash', self.tool('commit', '-C "{sib}" -m x a.py')),
+            ('bash', self.tool('preflight', '-C "{wt}" --fetch')),
+            ('bash', self.tool('commit', '-m x -- -C "{peer}"')),
+            ('bash', self.tool('linux_vm', 'run -C "{wt}" -- ls -C /etc')),
+            ('bash', self.tool('doc_index', '-C "{peer}" --find x')),
+            ('bash', self.tool('backlog', '-C "{peer}" show X-1')),
+            ('bash', self.tool('gate', '-C "{peer}" --plan')),
+            ('bash', 'gate --plan -C "%s"' % self.peer),
+            ('bash', self.tool('commit', '-C $X -m x a.py')),
+            ('ps', "kit commit -C '%s' -m '' x.py" % W.fwd(self.w.wt))])
+        self.passed([('bash', self.tool('commit', '-C $X -m x a.py'))], cwd=self.w.main)
+
+    def test_an_unjailed_session_is_not_judged(self):
+        self.passed([('bash', self.tool('new_worktree', '-C "{peer}" kit/x'))], sub=False)
+
+    def test_a_grouped_peer(self):
+        self.w.user_config({'guard_repo_groups': {'g': [self.w.main, self.w.peer]}})
+        self.passed([('bash', self.tool('new_worktree', '-C "{peer}" kit/x'))], **self.COORD)
+        self.passed([('bash', self.tool('commit', '-C "{pw}" -m x a.py'))])
+        self.refused([('bash', self.tool('new_worktree', '-C "{peer}" kit/x'))])        # a subagent: no main
+
+    def test_a_coordinators_pack_landing_tools_reach_the_pack_main_checkout(self):
+        self.pack()
+        self.passed([('bash', self.tool('land', '-C "{peer}" --submit pack/x')),
+                     ('bash', self.tool('verdict', 'add -C "{peer}" pack/x --reviewed-by r1')),
+                     ('bash', self.tool('new_worktree', '-C "{peer}" pack/x')),
+                     ('bash', self.tool('worktree_remove', '-C "{peer}" pack/x')),
+                     ('bash', self.tool('gate', 'wait-result pack/x --tip abc123 --kind land -C "{peer}"'))],
+                    **self.COORD)
+        # a pack worktree: any session, a kit subagent's gate there included
+        self.passed([('bash', self.tool('gate', '-C "{pw}"')), ('bash', self.tool('commit', '-C "{pw}" -m x a.py'))])
+        self.passed([('bash', self.tool('gate', '-C "{pw}"'))], cwd=self.w.peer_wt)
+
+    def test_a_pack_main_checkout_takes_no_other_tool(self):
+        self.pack()
+        self.refused([('bash', self.tool('commit', '-C "{peer}" -m x a.py')),
+                      ('bash', self.tool('sync_base', '-C "{peer}" abc123')),
+                      ('bash', self.tool('gate', '-C "{peer}"')),
+                      ('bash', self.tool('gate', 'land pack/x -C "{peer}"'))], instead=PACK_COORD, **self.COORD)
+        self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x')),
+                      ('bash', self.tool('new_worktree', '-C "{peer}" pack/x'))], instead=PACK_OTHER)
+        self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x'))], instead=PACK_OTHER,
+                     env=COORDINATOR)                                               # the coordinator's subagent
+
+    def codex(self, text):
+        ev = bash(text, self.w.main, sub=False)
+        return guard.decide(hookrun.unidentified(CODEX, action(ev), COORDINATOR), self.w.ctx(environ=COORDINATOR))
+
+    def test_a_codex_coordinator_has_no_main_checkout_reach(self):
+        """Codex marks no session (agent unidentified): no coordinator reach, as its file writes have none."""
+        self.pack()
+        for text in (self.tool('land', '-C "{peer}" --submit pack/x'), self.tool('new_worktree', '-C "{peer}" pack/x')):
+            with self.subTest(text):
+                d = self.jailed(self.codex(text))
+                self.assertEqual(d.instead, PACK_OTHER)
+        self.w.user_config({'guard_repo_groups': {'g': [self.w.main, self.w.peer]}})
+        self.jailed(self.codex(self.tool('new_worktree', '-C "{peer}" kit/x')))
+
+    def test_the_stand_in_reaches_no_file_rule(self):
+        """The checkout stands in for no file: not the owner's delegation list, nor the PM data or main-checkout rules."""
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        pm_copy = os.path.join(self.w.data, '.pm-kit', 'owner-delegations.json')
+        touch(pm_copy, '{"schema": 1, "operations": {}}\n')
+        d = decide(bash('kit commit -C "%s" -m x f' % W.fwd(self.w.wt), self.w.data, True),
+                   self.w.ctx(environ={}, pointer=lambda: self.w.data))
+        self.assertTrue(d is None or d.rule != 'owner-delegations', d and d.reason)
+        self.w.user_config({'pm_data': {'path': 'relative/pmdata'}})                # the PM data cannot be told
+        self.passed([('bash', self.tool('commit', '-C $X -m x a.py'))], cwd=self.w.data)
+
+    def test_start_process_and_the_unsure_route_are_unchanged(self):
+        W.deny_softened()
+        self.addCleanup(W.allow_unplaced)
+        sp = "Start-Process python -ArgumentList '%s/tools/commit.py','-C','%s'" % (self.kit, self.peer)
+        for text in (sp, sp + " -WorkingDirectory '%s'" % W.fwd(self.w.wt),
+                     "python '%s/tools/machine_paths.py' -C '%s' --root X -x 'a \"b\"'" % (self.kit, W.fwd(self.w.wt))):
+            with self.subTest(text):
+                self.jailed(self.run_ps(text, cwd=self.w.main), 'unplaced')
 
 
 class DataRoots(Base):
