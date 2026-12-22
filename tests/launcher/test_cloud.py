@@ -100,6 +100,11 @@ class Refusals(CloudCase):
     def test_an_email_address_is_refused(self):
         self.refused('Ask someone@example.com about it.\n', says='an email address')
 
+    def test_a_host_with_no_upload_switch_is_refused(self):
+        from unittest import mock
+        with mock.patch.object(cloud.registry, 'host_module', return_value=object()):
+            self.refused(says='no way to turn off the local upload')
+
     def test_a_missing_brief_is_refused(self):
         with self.assertRaises(LaunchError):
             cloud.start(self.h.settings, self.host, self.wt, 'no-such.md', account='1')

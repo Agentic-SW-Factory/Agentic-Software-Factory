@@ -236,6 +236,9 @@ def newest_finder(roots=None):
 # The launcher's credentials reads (kitlib.launcher.accounts, docs/launcher.md "Accounts"): the
 # command that signs a config folder in, run with its config-folder variable set to that folder.
 LOGIN = "claude auth login"
+# kitlib.launcher.cloud's start (docs/launcher.md "Cloud"): with feature-flag fetching off (v2.1.319
+# or later), `claude --cloud` cannot bundle and upload the local repository; it only clones from GitHub.
+CLOUD_ENV = {"CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1"}
 # the file of an account's folder trust (trusted_of): in the config folder, and for ~/.claude in the home
 TRUST_FILE = ".claude.json"
 

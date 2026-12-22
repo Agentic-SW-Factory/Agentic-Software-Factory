@@ -53,12 +53,12 @@ class Host(object):
         """True when `folder`'s HEAD is on some origin/* branch after `git fetch origin`, False when
         on none, None when git could not say (cloud.py: a cloud session clones from GitHub)."""
         from kitlib.proc import job
-        kw = dict(capture_output=True, text=True, timeout=120, creationflags=job.no_window_flags(0))
         try:
-            if subprocess.run(['git', '-C', folder, 'fetch', 'origin'], **kw).returncode != 0:
+            if subprocess.run(['git', '-C', folder, 'fetch', 'origin'], capture_output=True, text=True,
+                              timeout=120, creationflags=job.no_window_flags(0)).returncode != 0:
                 return None
             r = subprocess.run(['git', '-C', folder, 'branch', '-r', '--contains', 'HEAD', '--list', 'origin/*'],
-                               **kw)
+                               capture_output=True, text=True, timeout=120, creationflags=job.no_window_flags(0))
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode != 0:
@@ -72,7 +72,7 @@ class Host(object):
         from kitlib.launcher.settings import LaunchError
         runner = accounts.Runner(home=self.home, environ=environ)
         if not runner.available():
-            raise LaunchError('No claude on PATH: nothing was started.')
+            raise LaunchError('The session CLI is not on PATH: nothing was started.')
         return runner.run(args, account_folder, cwd=cwd)
 
     def place(self, folder):

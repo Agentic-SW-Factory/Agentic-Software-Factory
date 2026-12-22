@@ -161,7 +161,7 @@ def parser():
                    help='the host the session runs on (default %s); another host refuses --force and the '
                    'flags only a %s session takes (docs/launcher.md "Topic")' % (start.CLI_HOST, start.CLI_HOST))
 
-    cl = sub.add_parser('cloud', help='a cloud (claude.ai/code) session on a linked worktree\'s pushed branch '
+    cl = sub.add_parser('cloud', help='a cloud session on a linked worktree\'s pushed branch '
                         '(docs/launcher.md "Cloud")')
     cl.add_argument('--repo-path', required=True, help="a linked worktree whose HEAD is on origin")
     cl.add_argument('--brief', required=True, help='the brief file (relative: to the worktree), sent as written')

@@ -4,8 +4,8 @@
           worktree's branch, works on that branch and pushes it
 
 The brief goes to the cloud word for word, so a brief naming a local path or an email address is
-refused. The CLI runs with CLAUDE_CODE_DISABLE_FEATURE_FLAGS=1, which turns off --cloud's upload of
-the local repository: a start works only by cloning from GitHub, so HEAD must be on origin.
+refused. The CLI runs with the host readers' CLOUD_ENV (feature-flag fetching off), which turns off
+--cloud's upload of the local repository: a start works only by cloning from GitHub, so HEAD must be on origin.
 A refusal is a LaunchError: nothing started.
 """
 import os
@@ -18,8 +18,6 @@ from kitlib.launcher import accounts as A
 from kitlib.launcher import start as kstart
 from kitlib.launcher.settings import LaunchError
 
-CLI_HOST = 'claude'
-NO_FLAGS = {'CLAUDE_CODE_DISABLE_FEATURE_FLAGS': '1'}   # no feature-flag fetching: no local upload
 # what a brief may not hold: it leaves this machine as written
 LOCAL_PATH = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|~[\\/]|/home/|/Users/|%USERPROFILE%|\$HOME\b',
                         re.I)
@@ -43,6 +41,18 @@ def brief_problem(text):
             continue
         return 'an email address (%s)' % m.group(0)
     return None
+
+
+def no_upload_env():
+    """The variables that stop the CLI uploading the local repository: the default host's readers'
+    CLOUD_ENV (kitlib.host.registry.host_module). A host with none: a LaunchError."""
+    try:
+        env = getattr(registry.host_module(), 'CLOUD_ENV', None)
+    except ModuleNotFoundError:
+        env = None
+    if not env:
+        raise LaunchError('The host names no way to turn off the local upload of a cloud start. Nothing was started.')
+    return dict(env)
 
 
 def start(settings, host, worktree, brief, account='auto', name=None, force=False, plan=False):
@@ -77,26 +87,27 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
     A.check_headroom(settings, acct, host.now(), force, out)
     repo = os.path.basename(os.path.dirname(place.common)) if place.common else os.path.basename(worktree)
     name = name or '%s-cloud-%s' % (repo, branch.rsplit('/', 1)[-1])
-    who = registry.host(CLI_HOST).profile.attribution
+    who = registry.host(kstart.CLI_HOST).profile.attribution
     prompt = LEAD % dict(branch=branch, sha=sha, name=who.name, email=who.email) + text
     args = ['--cloud', prompt, '-n', name]
+    no_upload = no_upload_env()
     if plan:
-        return out + ['Would run in %s, account %s (%s): claude --cloud <the lead and the brief, %d characters> '
+        return out + ['Would run in %s, account %s (%s): --cloud <the lead and the brief, %d characters> '
                       '-n %s' % (worktree, acct, folder, len(prompt), name),
                       'Environment: %s; every host variable and the session marks dropped (no fetch of origin '
-                      'was made)' % ' '.join('%s=%s' % kv for kv in sorted(NO_FLAGS.items())),
+                      'was made)' % ' '.join('%s=%s' % kv for kv in sorted(no_upload.items())),
                       'The prompt:', prompt]
     on = host.on_origin(worktree)
     if on is not True:
         raise LaunchError('%s (HEAD %s) is %s: a cloud session clones from GitHub, so push the branch first. '
                           'Nothing was started.' % (branch, sha, 'not on origin' if on is False
                                                     else 'not known to be on origin (git fetch or branch failed)'))
-    environ = sessionmark.child_environment(os.environ, None, additions=NO_FLAGS)
+    environ = sessionmark.child_environment(os.environ, None, additions=no_upload)
     rc, said = host.cloud(args, folder, worktree, environ)
     if rc is None:
-        return out + ['%s. The cloud session %s may have started: look for it in ListAgents or claude.ai/code '
-                      'before any retry.' % (said, name)]
+        return out + ['%s. The cloud session %s may have started: look for it in ListAgents or the cloud '
+                      'sessions list before any retry.' % (said, name)]
     if rc != 0:
-        raise LaunchError('claude --cloud exited %d: %s' % (rc, said.strip()))
+        raise LaunchError('The --cloud start exited %d: %s' % (rc, said.strip()))
     return out + ['Started the cloud session %s on %s at %s (account %s).' % (name, branch, sha, acct)] + \
         [line for line in said.splitlines() if line.strip()]
