@@ -13,7 +13,7 @@ plugin and the agent roles (docs/plugin-source.md "Codex").
 |---|---|---|
 | Registry entry | `hosts.json` `codex` | Windows and Linux; hooks PreToolUse, SessionStart, PostCompact, SubagentStart; no ask; no subagent identity in hooks; MCP; skills; TOML agents |
 | Hook entry | the plugin `pm-kit-hooks` (`shell/hooks-plugin/`, fixed bytes, not rendered): its stub `pm_kit_hook.py` runs `boot/hook.py codex <event>`, the kit's one entry, from the `pm-kit` export Codex installed beside it (docs/plugin-source.md "Codex hooks plugin") | no call passes before boot (`fast_path: none`: a Codex chat is never the owner, so even a tool `hosts.json` `hook.guarded_tools` leaves out goes to the guard); every PreToolUse goes through `kitlib.hookrun.main` (`ADAPTER.DEADLINE`, 7 s for the whole call, boot included) with Codex's parse, screen and render; a start event adds the kit header (and a coordinator's start checks, `ADAPTER.start_text`) |
-| Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools (`kit-records`' and `kit-git`'s are open to a role whose role file lists `mcp-kit-records`, `mcp-kit-git`), `apply_patch` through the shell, calls the guard cannot fully judge (a named cmd.exe or unreadable shell, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused; a call that names no shell is read in each shell it may run in ("Shell readings") |
+| Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools (`kit-records`' and `kit-git`'s are open to a role whose role file lists `mcp-kit-records`, `mcp-kit-git`), `apply_patch` through the shell, calls the guard cannot fully judge (a named cmd.exe or unreadable shell, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused; a content pack's Codex servers open to a topic session only ("The art route"); a call that names no shell is read in each shell it may run in ("Shell readings") |
 | Agents | `shell/agents/kit-<role>.toml` | every role, rendered from `content/` (`python tools/render_content.py`), each agent file opening with the generated-file line; the skills are not copied: Codex loads `content/skills/` and each `content/packs/<pack>/skills/` from the export; the guard refuses a hand edit (docs/guard-jail-roles.md "Generated files"); a plugin cannot carry them, so the Codex refresh step copies them into `<CODEX_HOME>\agents` when `pm-kit` is current or added, and removes a retired role it wrote, never touching another file there (`adapter/plugin_install.py` `install_agents`) |
 | Manifests | `shell/plugin.json`, `shell/mcp.json`; the hooks plugin's `shell/hooks-plugin/hooks/hooks.json` | `plugin.json` and `mcp.json` rendered from `kit.json`; the plugin export places `shell/plugin.json` at `.codex-plugin/plugin.json`, stamped, and its paths (`./content/skills/`, each pack's `./content/packs/<pack>/skills/` that holds a skill, `mcp.json`) are from the export folder's root (docs/plugin-source.md "Codex"); it names no hooks. The hooks plugin is written by hand and pinned, held equal to the renderer's `hooks()` (tests/pluginsource/test_codex_hooks.py) |
 | Lock MCP | `shell/mcp/lock_server.py` | the lock's read tools, server `machine-lock`, run without an approval prompt (`default_tools_approval_mode = "approve"`, in mcp.json and the launcher's override; not verified from mcp.json, docs/mcp-port.md "Not verified"); the lock server has no write tools on any host (docs/lock-mcp.md "No write tools"), and `adapter/lock.py` lists and answers nothing else |
@@ -190,7 +190,9 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   was the Desktop client, and how the mode was set, was not recorded, so the findings above, which
   predate it and for which no retest is recorded, neither cover nor explain it.
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
-  differs by reasoning effort (docs/ROSTER.md).
+  differs by reasoning effort (docs/ROSTER.md). The analyst's entry names the `strong` tier, not a
+  model, so it follows that tier's model. A root's `--model` takes a tier name too; the Codex CLI
+  has no "latest" or tier alias of its own, so a model newer than the tier map is given by name.
 - **The coordinator root's mark (partly observed).**
   `launch.py start --host codex` (docs/launcher.md "Another host") opens a window that sets `PM_KIT_ROLE=coordinator` and `PM_KIT_HOST=codex` and
   runs `codex` with hooks on and both set again by `shell_environment_policy.set`
@@ -203,6 +205,32 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   was refused with role `coordinator`. The Linux canary has not run (owner-run). On Windows PowerShell 5.1 the `-c` values'
   inner double quotes may reach `codex` stripped; Codex then reads the bare value as a string,
   which is the same value.
+
+## The art route
+
+A Codex topic session is the one Codex session that may use the creative pack's servers.
+
+- **Starting one.** The coordinator runs `launch.py topic --host codex` (docs/launcher.md "Topic"):
+  a Codex root marked `PM_KIT_ROLE=topic` in a linked worktree, the owner driving it. It tells the
+  owner when the work is done (it cannot message the coordinator), and the owner closes its window.
+- **What opens.** `policy.pack_server` opens a call `mcp__<server>__<tool>` to the `topic` mark
+  when `content/packs.json` lists the server in a pack and this host serves it (`content.MCP_SERVERS`:
+  `blender`, `comfy`). The creative pack's `suno` has no Codex server. Every other mark (coordinator,
+  the workers, the analyst) is refused them as before (`host-tool`), and an unmarked chat is not
+  judged.
+- **What closes it.** `policy.pack_off` reads the repository's `.kit.json` `packs` (from the
+  worktree's main checkout, found from the folder's `.git` file without running git, which the hook's
+  deadline leaves no room for): a pack turned off, a folder the guard cannot place that way and a
+  `.kit.json` it cannot read are refused, and the refusal names the cause. A `content/packs.json`
+  that is missing or malformed opens no pack server either, with the plain `host-tool` refusal
+  (`pack_server` finds no pack). Nothing else the session calls changes.
+- **Where the mark reaches.** The mark is the environment of the topic shell, so every process it
+  starts carries it, a `codex exec` run included: such a run gets the same servers. The guard cannot
+  tell it from the session.
+- **Judging the art.** The critic stays the default host's analyst with the creative pack's
+  `specialty-art-critique` skill, dispatched by the repository's coordinator. The session looks at
+  its own renders with Codex's image viewing (`view_image`; inferred from the tool list, not seen in
+  a topic session).
 
 ## Known limits
 

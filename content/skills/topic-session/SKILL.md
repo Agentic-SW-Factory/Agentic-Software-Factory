@@ -12,8 +12,8 @@ Plain owner-driven session (no agent), mark `topic`, named `topic-<slug>`: one r
 1. `python <kit>/tools/new_worktree.py -C <repo> <area>/<slug>` (prints path, branch). Never main checkout.
 2. Release your held pulls of those records (skill backlog-ops), then hold each for the batch: `python <kit>/tools/backlog.py -C <your worktree> set <ID> --batch <branch>`.
 3. Brief in scratch from `brief-template.md` beside this file, every placeholder filled: records, worktree, scope, off limits, session key if `session:`, your session name. Split or new class: never small, never set by docs; design (parts, one job each, dependency direction, net size) reviewed before build. Adds checks; never restates, cuts a skill's.
-4. `python <kit>/tools/launch.py topic --worktree <worktree> --brief <brief file> --slug <slug> [--account <n>|auto] --plan` shows window; without `--plan` starts (`<kit>/docs/launcher.md` "Topic"). Refuses non-linked worktree, missing brief, live same name.
-5. Name to owner. Stop by name when owner done: `python <kit>/tools/launch.py stop --name topic-<slug>`.
+4. `python <kit>/tools/launch.py topic --worktree <worktree> --brief <brief file> --slug <slug> [--account <n>|auto] [--host <host>] --plan` shows window; without `--plan` starts (`<kit>/docs/launcher.md` "Topic"). Refuses non-linked worktree, missing brief, live same name. `--host <host>`: that host's topic session (what each host opens to it, e.g. an art route: the launcher doc); no account, no `--force`; reports through the owner, not to you.
+5. Name to owner. Stop by name when owner done: `python <kit>/tools/launch.py stop --name topic-<slug>` (another host's: owner closes its window).
 
 ## What the hold does
 

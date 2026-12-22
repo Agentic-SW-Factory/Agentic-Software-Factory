@@ -63,7 +63,21 @@ class TopicArgs(unittest.TestCase):
                     launch.parser().parse_args(full[:i] + full[i + 2:])
                 self.assertEqual(e.exception.code, 2)
         a = launch.parser().parse_args(full + ['--plan'])
-        self.assertEqual((a.worktree, a.brief, a.slug, a.account, a.plan), ('w', 'b.md', 'ab', 'auto', True))
+        self.assertEqual((a.worktree, a.brief, a.slug, a.account, a.plan, a.host),
+                         ('w', 'b.md', 'ab', 'auto', True, None))
+        self.assertEqual(launch.parser().parse_args(full + ['--host', 'codex']).host, 'codex')
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            launch.parser().parse_args(full + ['--host', 'nope'])
+        self.assertEqual(e.exception.code, 2)
+
+    def test_run_passes_the_host_through(self):
+        from unittest import mock
+        a = launch.parser().parse_args(['topic', '--worktree', 'w', '--brief', 'b.md', '--slug', 'ab',
+                                        '--host', 'codex'])
+        with mock.patch.object(launch.start, 'topic', return_value=['ok']) as topic:
+            launch.run(a, 'settings', 'host')
+        self.assertEqual(topic.call_args.kwargs['cli_host'], 'codex')
+        self.assertEqual(topic.call_args.args[:6], ('settings', 'host', 'w', 'ab', 'b.md', 'auto'))
 
     def test_run_starts_a_topic_session(self):
         from kitlib.git import repo as gitrepo

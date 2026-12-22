@@ -30,9 +30,10 @@ their own. Each call reads the file again: it is small, and a cache would outliv
 
 An entry: {"adapter": "<module>", "shell": "<repo path>", "platforms": ["windows", ...],
 "capabilities": {...}, "profile": {...}, "hook": {...},
-"tiers": {"light", "standard", "strong", "deep" -> model}}, optionally "role_models": {role -> model}
-(a role this host runs on that model, not its tier's: kitlib.host.content Role.model_for; each a
-role name; tests/content/test_roster.py checks each is a role file) and, on exactly one host,
+"tiers": {"light", "standard", "strong", "deep" -> model}}, optionally "role_models": {role -> tier
+name or model} (a role this host runs on that model, or that tier's, not its own tier's:
+kitlib.host.content Role.model_for, through tier_model; each a role name; tests/content/test_roster.py
+checks each is a role file) and, on exactly one host,
 "default": true. The profile's "process_names" is per platform ({"windows": [...], "linux": [...]},
 one entry for each of the host's "platforms"); its HostProfile carries the whole map as
 ((platform, images), ...), and process_names() reads the running platform's list of each
@@ -72,6 +73,13 @@ PLUGIN_ID = '%s@%s' % (PLUGIN_NAME, PLUGIN_NAME)   # the kit plugin in an instal
 # marketplace beside the core plugin: a pack is on or off as its plugin is enabled or not.
 PACK_PLUGINS = {'creative': 'pm-kit-creative'}
 TIERS = ('light', 'standard', 'strong', 'deep')
+
+
+def tier_model(tiers, value):
+    """The model a hosts.json model value names: a TIERS name is that tier's model in `tiers` (a
+    host's tier -> model map), anything else is a model as given. So a role_models entry or a
+    launcher --model can name a tier, and only `tiers` names a version."""
+    return tiers[value] if value in TIERS else value
 
 _NAME = re.compile(r'[a-z][a-z0-9-]*\Z')
 _ENV_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
@@ -118,7 +126,7 @@ class HookSpec:
 @dataclass(frozen=True)
 class Host:
     """One registry entry. `adapter` is a module name, never imported here; `tiers` is
-    ((tier, model), ...) in TIERS order; `role_models` ((role, model), ...) by role, () when none;
+    ((tier, model), ...) in TIERS order; `role_models` ((role, tier name or model), ...) by role, () when none;
     `platforms` the PLATFORMS it runs on, in file order."""
     name: str
     adapter: str
@@ -358,7 +366,7 @@ def _entry(name, raw):
 
 
 def _role_models(where, value):
-    """((role, model), ...) by role: each key a role name, each value a model."""
+    """((role, model), ...) by role: each key a role name, each value a tier name or a model."""
     if not isinstance(value, dict):
         raise RegistryError('hosts.json: %s must be an object of role name -> model' % where)
     for role in value:

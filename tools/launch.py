@@ -5,7 +5,7 @@
   launch.py deep --repo-path DIR (--brief FILE | --brief-text TEXT) --requester NAME --slug SLUG [--home-worktree]
                  [--predecessor NAME --state FILE] [--checkin FILE] [...]
   launch.py consultant --repo-path DIR [--repo SLUG] [--home-worktree] [--checkin FILE] [...]
-  launch.py topic --worktree DIR --brief FILE --slug SLUG [--account N|auto] [--plan] [...]
+  launch.py topic --worktree DIR --brief FILE --slug SLUG [--account N|auto] [--host codex] [--plan] [...]
   launch.py plain --account N [--plan]
   launch.py homes (--repo NAME | --repo-path DIR) [--remove NAME] [--what-if]
   launch.py stop --name NAME [--successor NAME] [--pid N] [--dry-run]
@@ -156,6 +156,9 @@ def parser():
     t.add_argument('--plan', action='store_true', help='print, start and write nothing')
     t.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
     t.add_argument('--mcp', **MCP_ARG)
+    t.add_argument('--host', choices=registry.names(),
+                   help='the host the session runs on (default %s); another host refuses --force and the '
+                   'flags only a %s session takes (docs/launcher.md "Topic")' % (start.CLI_HOST, start.CLI_HOST))
 
     pl = sub.add_parser('plain', help='a plain session the owner starts from the hub, in <AGENT_TEMP>/plain-session')
     pl.add_argument('--account', required=True, help='an account number (never auto)')
@@ -306,7 +309,8 @@ def run(a, settings, host):
                                 checkin=a.checkin, permission_mode=a.permission_mode, mcp=a.mcp)
     if a.cmd == 'topic':
         return start.topic(settings, host, a.worktree, a.slug, a.brief, a.account, a.model, a.effort,
-                           a.autocompact, a.force, a.plan, permission_mode=a.permission_mode, mcp=a.mcp)
+                           a.autocompact, a.force, a.plan, permission_mode=a.permission_mode, mcp=a.mcp,
+                           cli_host=a.host)
     if a.cmd == 'plain':
         return start.plain(settings, host, a.account, a.plan)
     if a.cmd == 'homes':

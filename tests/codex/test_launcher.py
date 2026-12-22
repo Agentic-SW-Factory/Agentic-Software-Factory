@@ -216,6 +216,27 @@ class RootCommand(unittest.TestCase):
             root_command('n', 'p', 'C:/r', kit='C:/kit', codex_exe=shim)
         self.assertNotIn('--codex-exe', str(c.exception))     # launch.py has no such flag
 
+    def test_another_role_marks_the_root_and_gets_no_coordinator_lead(self):
+        got = self.command(role='topic')
+        self.assertIn("-c 'shell_environment_policy.set.PM_KIT_ROLE=\"topic\"'", got)
+        self.assertNotIn('kit coordinator', got)
+        self.assertTrue(got.endswith(" 'go now'"), got)
+
+    def test_a_tier_name_is_that_tiers_model_and_a_slug_passes_as_given(self):
+        tiers = dict(registry.host('codex').tiers)
+        self.assertIn("--model '%s'" % tiers['strong'], self.command(model='strong'))
+        self.assertIn("--model 'gpt-6.3-astra'", self.command(model='gpt-6.3-astra'))
+
+    def test_a_tier_on_the_account_default_passes_no_model(self):
+        real = registry.host
+
+        def host(name, path=None):
+            h = real(name, path)
+            return dataclasses.replace(h, tiers=tuple((t, content.ACCOUNT_DEFAULT) for t, _ in h.tiers),
+                                       role_models=()) if name == 'codex' else h
+        with mock.patch.object(registry, 'host', host):
+            self.assertNotIn('--model', self.command(model='strong'))
+
     def test_the_named_definition_file_is_the_kits(self):
         self.assertTrue((Path(kitroot.root()) / 'hosts' / 'codex' / 'shell' / 'agents'
                          / 'kit-coordinator.toml').is_file())

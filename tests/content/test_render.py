@@ -302,6 +302,10 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(r.model_for({'deep': 'opus'}, {'beta': 'sonnet'}), 'sonnet')
         self.assertEqual(r.model_for({'deep': 'big'}, {'other': 'sonnet'}), 'big')
 
+    def test_a_role_models_entry_naming_a_tier_is_that_tiers_model(self):
+        r = hc.parse_role(BETA)
+        self.assertEqual(r.model_for({'deep': 'big', 'strong': 'mid'}, {'beta': 'strong'}), 'mid')
+
     def test_a_role_file_names_no_model(self):
         with self.assertRaisesRegex(hc.ContentError, 'unknown key model.x'):
             hc.parse_role(BETA.replace(b'tier: deep\n', b'tier: deep\nmodel.x: sonnet\n'))

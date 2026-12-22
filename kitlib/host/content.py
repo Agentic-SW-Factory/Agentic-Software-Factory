@@ -47,7 +47,9 @@ that renders it. Each renderer puts it in its file type's comment form; JSON tak
 import dataclasses
 import re
 
-try:                                    # typing.Protocol: Python 3.8+
+from kitlib.host import registry
+
+try:                                   # typing.Protocol: Python 3.8+
     from typing import Protocol
 except ImportError:                     # pragma: no cover
     Protocol = object
@@ -135,9 +137,10 @@ class Role:
     newline: str = '\n'          # the role file's line ending; a host's file keeps it
 
     def model_for(self, tier_models, role_models):
-        """The model a host runs this role on: its entry in `role_models` (the host's role -> model
-        map, hosts.json `role_models`), else `tier_models` (its tier -> model map) at its tier."""
-        return role_models.get(self.name) or tier_models[self.tier]
+        """The model a host runs this role on: its entry in `role_models` (the host's role -> tier
+        name or model map, hosts.json `role_models`), else its tier, each through `tier_models` (its
+        tier -> model map; registry.tier_model)."""
+        return registry.tier_model(tier_models, role_models.get(self.name) or self.tier)
 
 
 @dataclasses.dataclass(frozen=True)

@@ -15,6 +15,7 @@ from kitlib.config import pmdata
 from kitlib.guard import decide
 from kitlib.hookrun import main as hookrun
 from kitlib.host import Decision
+from tests import gitfixture
 from tests.guard import world as W
 from tests.guard.test_rolepolicy import kit
 
@@ -454,6 +455,70 @@ class Tools(Base):
     def test_a_lock_owner_tool_is_refused_to_a_marked_session(self):
         d = self.judge(self.event('mcp__machine_lock__lock_hold_create', {'spec': {}}))
         self.assertEqual(d.verdict, 'deny', d.reason)
+
+
+class PackServers(Base):
+    """A content pack's Codex servers (content/packs.json and the Codex plugin's: blender, comfy) open
+    to a topic session only (policy.pack_server), unless the repository turns the pack off
+    (policy.pack_off, read from a linked worktree of a fixture repository as a topic session runs,
+    with no git). Anything the guard cannot read closes them and leaves every other call alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = gitfixture.TempRepo()
+        cls.wt_real = cls.repo.worktree('art')
+        cls.unplaceable = cls.repo.path('badfile')
+        cls.repo.write('badfile/.git', 'not a gitdir line\n')     # a shape the filesystem reader hands to git
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.repo.cleanup()
+
+    def call(self, tool, cwd=None):
+        return self.event(tool, {}, cwd=cwd or self.wt_real)
+
+    def test_a_topic_session_calls_the_creative_packs_codex_servers(self):
+        for tool in ('mcp__blender__blender_open', 'mcp__comfy__comfy_image'):
+            with self.subTest(tool=tool):
+                self.allowed(self.call(tool), role='topic')
+
+    def test_every_other_mark_is_refused_them(self):
+        for role in ('coordinator', 'senior-worker', 'worker', 'analyst'):
+            with self.subTest(role=role):
+                self.denied(self.call('mcp__blender__blender_open'), 'host-tool', role=role)
+        self.allowed(self.call('mcp__blender__blender_open'), role=None)             # an unmarked chat: unchanged
+
+    def test_a_topic_session_gets_no_server_codex_does_not_serve_nor_one_no_pack_lists(self):
+        for tool in ('mcp__suno__suno_generate', 'mcp__hub__hub_status', 'mcp__blender__'):
+            with self.subTest(tool=tool):
+                self.denied(self.call(tool), 'host-tool', role='topic')
+
+    def test_a_repository_that_turns_the_pack_off_closes_them(self):
+        path = self.repo.write('.kit.json', '{"packs": {"creative": false}}\n')
+        self.addCleanup(os.remove, path)
+        d = self.denied(self.call('mcp__comfy__comfy_image'), 'host-tool', role='topic')
+        self.assertIn('turns the creative pack off', d.reason)
+
+    def test_a_folder_the_guard_cannot_place_without_git_closes_them(self):
+        """git placement is patched to fail the row: pack_off must answer from the filesystem alone."""
+        from kitlib.git import repo
+
+        def no_git(*a, **kw):
+            raise AssertionError('pack_off ran git placement (repo.classify)')
+        with mock.patch.object(repo, 'classify', no_git):
+            d = self.denied(self.call('mcp__blender__blender_open', cwd=self.unplaceable), 'host-tool', role='topic')
+        self.assertIn('cannot tell which repository', d.reason)
+        self.assertIn('the guard runs no git here', d.reason)
+
+    def test_a_missing_or_malformed_packs_json_closes_them_and_nothing_else(self):
+        from kitlib import content as kcontent
+        real = kcontent.parse_packs
+        for case, patch in (('missing', mock.patch.object(kcontent, 'PACKS_REL', 'content/no-such-packs.json')),
+                            ('malformed', mock.patch.object(kcontent, 'parse_packs',
+                                                            lambda data: real(b'{"creative": [')))):
+            with self.subTest(case=case), patch:
+                self.denied(self.call('mcp__blender__blender_open'), 'host-tool', role='topic')
+                self.allowed(self.call('mcp__machine_lock__lock_snapshot'), role='topic')
 
 
 class Hook(Base):
