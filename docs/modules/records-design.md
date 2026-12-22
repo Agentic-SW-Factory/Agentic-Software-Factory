@@ -21,7 +21,7 @@ Low-level design of `kitlib/records` and `kitlib/landed`. The high-level design 
 | `records/gate_ok.py` | The gate-OK record: write, read, verify; import one another machine wrote (`import_record` and its modes, `import_checked`) |
 | `records/landing.py` | The landing lock |
 | `records/inflight.py` | Landing in flight |
-| `records/verdict_entry.py` | A verdict-queue entry: path, parse, expired |
+| `records/verdict_entry.py` | A verdict-queue entry: path, parse, expired; `load` (one branch's entry) and `queued_at` (queued at exactly a tip, in the landing's words: the landing, a submission and sync_base.py's reviewed sibling) |
 | `landed/` | `look` |
 
 ## State

@@ -24,7 +24,8 @@ from kitlib.commit.checks import (
     locked_paths, machine_path_error, main_checkout_error, merge_heads, model_requirement_error,
     owner_identity_error, owner_only_refusal, repo_path, shrunk_paths, staged_machine_path_error,
     staged_status, staged_unjoined, unapproved_locked, unstage_added)
-from kitlib.commit.checks import drop_sync_base, unsynced_merge_refusal
+from kitlib.commit.checks import (
+    drop_sync_base, merged_reviewed_trailer, synced_reviewed, unsynced_merge_refusal)
 from kitlib.commit.message import (
     build_message, build_trailers, canonical_approved, message_body, session_lines)
 from kitlib.ownerfiles import rules as ownerrules
@@ -691,9 +692,17 @@ def _commit(req, lines):
                     'so it would make an empty root commit. Nothing was committed.')
     if foreign:
         raise _Stop(REFUSED, foreign_refusal(foreign, merge_why, len(heads) == 1))
-    # Only a sync merge is committed: a base sync_base.py would refuse is refused here too.
-    err = unsynced_merge_refusal(root, heads or merge_heads(root), opts['remote'],
-                                 opts['work_base'])
+    # Only a sync merge is committed: a base sync_base.py would refuse is refused here too. A
+    # reviewed sibling sync_base.py merged (its marker, judged again: synced_reviewed) needs no
+    # remote; its merge carries the Merged-reviewed trailer instead.
+    reviewed, unsynced = [], []
+    for h in heads or merge_heads(root):
+        sibling = synced_reviewed(root, h, opts['work_base'], opts['main_branch'])
+        if sibling:
+            reviewed.append(merged_reviewed_trailer(sibling, h))
+        else:
+            unsynced.append(h)
+    err = unsynced_merge_refusal(root, unsynced, opts['remote'], opts['work_base'])
     if err:
         raise _Stop(REFUSED, err)
     # A path given to another record by a narrowing pull (docs/commit.md "A narrowed record"):
@@ -731,7 +740,7 @@ def _commit(req, lines):
             raise _Stop(REFUSED, err)
     body, session = session_lines(body, req.owner_authored, req.env, req.provider)
     trailers = build_trailers(rules, approved, req.owner_authored, model, opts['coauthor_families'],
-                              req.provider, session)
+                              req.provider, session) + reviewed
     head, snap, status_after, others, msg = _stage(
         req, root, paths, rendered, named, merged, status_before, msg_warnings, body,
         trailers, lines, (rules, shrunk, joined, heads[:1]))

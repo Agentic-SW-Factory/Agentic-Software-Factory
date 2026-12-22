@@ -381,6 +381,31 @@ class Queue(QueueCase):
         self.assertEqual(V.entries(self.common), [])
         self.assertFalse(V.drop(self.common, 'kit/a'))
 
+    def test_queued_at_passes_only_a_queued_entry_at_exactly_the_tip(self):
+        """VE.queued_at, the one reading of 'a verdict queued at this tip' the landing, a
+        submission and sync_base.py's reviewed sibling share: each miss in the landing's words."""
+        wt, tip = self.branch('a', {'a.txt': 'a\n'})
+        entry, why = VE.queued_at(self.common, 'kit/a', tip)
+        self.assertIsNone(entry)
+        self.assertEqual(why, 'it lands only with a queued verdict (tools/verdict.py add), and '
+                              'none is queued for it')
+        _, stored = V.add(self.common, given('kit/a', tip))
+        self.assertEqual(VE.queued_at(self.common, 'kit/a', tip.upper()), (stored, None))
+        later = self.more(wt, 'a', {'b.txt': 'b\n'})
+        entry, why = VE.queued_at(self.common, 'kit/a', later)
+        self.assertIsNone(entry)
+        self.assertTrue(why.startswith('the verdict was given at %s, and the branch is at %s: '
+                                       % (tip[:10], later[:10])), why)
+        self.assertTrue(V.mark_failed(self.common, 'kit/a', 'red gate', tip=tip))
+        self.assertEqual(VE.queued_at(self.common, 'kit/a', tip),
+                         (None, 'its verdict entry is marked failed (red gate): queue it again '
+                                'with tools/verdict.py add'))
+        with open(VE.entry_path(self.common, 'kit/a'), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        entry, why = VE.queued_at(self.common, 'kit/a', tip)
+        self.assertIsNone(entry)
+        self.assertTrue(why.startswith('its verdict entry cannot be used: '), why)
+
     def test_the_file_name_round_trips_a_branch_with_slashes(self):
         _, tip = self.branch('deep/x', {'x.txt': 'x\n'})
         path, _ = V.add(self.common, given('kit/deep/x', tip))

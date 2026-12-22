@@ -34,8 +34,12 @@ run imports checks and message; neither imports the other or run.
   rule sync_base.py applies after its fetch) is refused (unsynced_merge_refusal): a base
   sync_base.py would refuse is never committed here instead. <base> is <main>, unless the
   kit-sync-base marker sync_base.py writes on a conflict (checks.SYNC_BASE, in the work tree's
-  git dir) names that MERGE_HEAD's sha: then it is the --base the marker records. A commit that
-  goes through removes the marker; a refused one leaves it.
+  git dir) names that MERGE_HEAD's sha: then it is the --base the marker records. A marker that
+  also says `reviewed` (sync_base.py merged a reviewed sibling branch) passes that MERGE_HEAD
+  with no remote while refs/heads/<base> is still exactly it and <base> is neither <main> nor the
+  work base (checks.synced_reviewed); the commit then carries `Merged-reviewed: <base> <sha>`
+  (checks.merged_reviewed_trailer), which the landing checks. A commit that goes through removes
+  the marker; a refused one leaves it.
 - Anything ELSE already staged is refused (it may be another session's), with one exception: with
   .kit.json "commit".merge_fold, during a merge in progress (one MERGE_HEAD), the files the merge
   staged itself (merge_owned, in kitlib.ownerfiles.rules with the other merge checks named

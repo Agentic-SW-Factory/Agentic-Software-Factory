@@ -1,7 +1,7 @@
 """The checks a commit makes before anything is written (kitlib.commit, whose docstring holds the
 rules): the paths, the owner-only rules, the author identity, what is already staged, a merge in
-progress (merge_heads, landed_main, on_main, the SYNC_BASE marker, unsynced_merge_refusal,
-merge_owner_refusal), a
+progress (merge_heads, landed_main, on_main, the SYNC_BASE marker and its reviewed sibling,
+synced_reviewed and merged_reviewed_trailer, unsynced_merge_refusal, merge_owner_refusal), a
 machine path in the message or the staged copy, and the main checkout. Each returns a refusal or
 raises _Stop; the exit codes are here. Imports nothing from kitlib.commit."""
 import os
@@ -202,26 +202,29 @@ def on_main(root, sha, remote, main):
 
 
 SYNC_BASE = 'kit-sync-base'     # per work tree, beside MERGE_HEAD (git rev-parse --git-path)
+REVIEWED = 'reviewed'           # SYNC_BASE's third word: sync_base.py merged a reviewed sibling
 
 
-def record_sync_base(root, base, sha):
+def record_sync_base(root, base, sha, reviewed=False):
     """sync_base.py, leaving a conflicted merge of `sha` (its full hash) in progress: write
     `<base> <sha>` to the work tree's SYNC_BASE file, so commit.py judges that MERGE_HEAD against
-    the base sync_base.py merged it from (synced_base). None, or why it was not written."""
+    the base sync_base.py merged it from (synced_base); `reviewed` (a reviewed sibling, kitlib.
+    syncbase.reviewed_sibling) adds the word REVIEWED (synced_reviewed). None, or why it was not
+    written."""
     path, why = repo.git_path(root, SYNC_BASE)
     if not path:
         return why
     try:
         with open(path, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write('%s %s\n' % (base, sha))
+            fh.write('%s %s%s\n' % (base, sha, ' ' + REVIEWED if reviewed else ''))
     except OSError as e:
         return str(e)
     return None
 
 
-def synced_base(root, head):
-    """The base sync_base.py named in SYNC_BASE when it merged exactly `head`, else None (no file,
-    one git cannot place or that cannot be read, a bad line, or another commit's: stale)."""
+def _sync_marker(root, head):
+    """`(base, reviewed)` from SYNC_BASE when sync_base.py merged exactly `head`, else None (no
+    file, one git cannot place or that cannot be read, a bad line, or another commit's: stale)."""
     path, _why = repo.git_path(root, SYNC_BASE)
     if not path:
         return None
@@ -230,9 +233,37 @@ def synced_base(root, head):
             parts = fh.read().split()
     except OSError:
         return None
-    if len(parts) != 2 or parts[1] != head or refs.bad_rev(parts[0]):
+    if (len(parts) not in (2, 3) or parts[1] != head or refs.bad_rev(parts[0])
+            or parts[2:] not in ([], [REVIEWED])):
         return None
-    return parts[0]
+    return parts[0], len(parts) == 3
+
+
+def synced_base(root, head):
+    """The base sync_base.py named in SYNC_BASE when it merged exactly `head`, else None
+    (_sync_marker)."""
+    marker = _sync_marker(root, head)
+    return marker[0] if marker else None
+
+
+def synced_reviewed(root, head, work_base, main):
+    """The sibling branch sync_base.py merged `head` from as reviewed (record_sync_base with
+    `reviewed`), when that branch is neither `main` nor `work_base` and refs/heads/<it> is still
+    exactly `head`; else None. Git only: sync_base.py read the verdict queue, and the landing
+    reads it again (kitlib.landing.checks, merged_check)."""
+    marker = _sync_marker(root, head)
+    if not marker or not marker[1] or marker[0] in (main, work_base):
+        return None
+    sha, _why = refs.ref_commit('refs/heads/%s' % marker[0], root)
+    return marker[0] if sha == head else None
+
+
+def merged_reviewed_trailer(branch, sha):
+    """`Merged-reviewed: <branch> <sha>`, the trailer of a reviewed sibling's merge
+    (kitlib.backlog.at_landing.MERGED_REVIEWED_KEY): the one formatter, for sync_base.py and
+    commit.py."""
+    from kitlib.backlog import at_landing     # here: kitlib.backlog is heavy (run.py's narrowed)
+    return '%s %s %s' % (at_landing.MERGED_REVIEWED_KEY, branch, sha)
 
 
 def drop_sync_base(root):

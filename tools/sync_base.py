@@ -6,7 +6,9 @@ Merges EXACTLY <hash>, never a rebase. Fetches <remote> <base> first and refuses
 not on the fetched <remote>/<base> (use the `git ls-remote <remote> <base>` hash, never local
 <base>). Conflicts stop with the merge in progress and the trailer already in git's prepared
 message; conflict_advice() in kitlib.syncbase carries the per-line audit for doc conflicts. A clean
-merge is checked for regrowth (text the base deleted that came back).
+merge is checked for regrowth (text the base deleted that came back). A --base that is a reviewed
+sibling (its verdict queued at <hash>, its local branch at <hash>) is merged from the local branch
+with no fetch, as a merge commit with a Merged-reviewed trailer (docs/sync-base.md "A reviewed sibling").
 
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.syncbase, prints and exits.
 With `.kit.json` "landing".in_flight set it first waits for a landing in flight (--no-wait: says so

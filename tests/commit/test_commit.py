@@ -1483,6 +1483,37 @@ class MergeInProgress(MergeCase):
         self.assertEqual(self.git('log', '-1', '--format=%P').split(), [head, side])
         self.assertIsNone(checks.synced_base(self.wt, side))       # the marker is gone
 
+    def test_a_reviewed_sibling_sync_base_left_commits_with_its_trailer(self):
+        # sync_base.py --base kit/sib (a reviewed sibling, never pushed) stopped on a conflict and
+        # marked it reviewed: no remote is asked while refs/heads/kit/sib is still MERGE_HEAD, and
+        # the merge commit carries Merged-reviewed after the attribution line.
+        self.push_main()
+        side = self.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'on kit/sib')
+        self.t.git('update-ref', 'refs/heads/kit/sib', side)
+        self.git('merge', '-q', '--no-ff', '--no-commit', side)
+        self.put('a.txt', 'mine\n')
+        head = self.head()
+        self.assertIsNone(checks.record_sync_base(self.wt, 'kit/sib', side, reviewed=True))
+        self.assertEqual(checks.synced_base(self.wt, side), 'kit/sib')
+        self.assertEqual(checks.synced_reviewed(self.wt, side, 'main', 'main'), 'kit/sib')
+        self.assertIsNone(checks.synced_reviewed(self.wt, side, 'kit/sib', 'main'))  # the base
+        self.assertIsNone(checks.synced_reviewed(self.wt, head, 'main', 'main'))     # stale
+        # The sibling moved since: judged by the remote rule against origin/kit/sib, and refused.
+        self.t.git('update-ref', 'refs/heads/kit/sib', head)
+        code, out = self.commit('merge kit/sib', 'a.txt')
+        self.assertEqual(code, 1, out)
+        self.assertIn('brings in %s, and whether it is on origin/kit/sib could not be told'
+                      % side[:7], out)
+        self.assertEqual(self.head(), head)
+        self.t.git('update-ref', 'refs/heads/kit/sib', side)
+        code, out = self.commit('merge kit/sib', 'a.txt')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.git('log', '-1', '--format=%P').split(), [head, side])
+        self.assertEqual(self.git('log', '-1', '--format=%(trailers:key=Merged-reviewed,valueonly)'),
+                         'kit/sib %s' % side)
+        self.assertTrue(self.git('log', '-1', '--format=%(trailers:key=Co-Authored-By)'), out)
+        self.assertIsNone(checks.synced_base(self.wt, side))       # the marker is gone
+
     def test_a_merge_head_behind_the_remote_main_tip_commits(self):
         tip, base = self.start_merge()
         later = self.git('commit-tree', '%s^{tree}' % base, '-p', base, '-m', 'pushed later')
