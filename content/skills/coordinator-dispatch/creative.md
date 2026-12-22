@@ -33,12 +33,12 @@ Read from skill `coordinator-dispatch`, "The brief".
   verdict is PASS. The style and asset sheets are the director's (roster file, "Tier rules", "Art and
   UI direction"); builds, rigs and fixes keep their tiers. After a PASS the director's final look
   check runs on the passed round; its gaps reopen the loop.
-- Stops: "Visual loop" step 4 of specialty-tech-art/creative.md in the pm-kit-creative repo sets two
-  levels. A round the critic cannot call visibly closer comes back to you with the blocker named: you
-  name the real lever and re-dispatch, or decide it and note why. Two flat rounds in a row is the
-  hard stop: the consultant gets the best round and its open list to accept (none running: you decide
-  and note it). The builder's brief carries the "Visual loop" section of that file.
-- Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, and each piece of owner art guidance, straight into the pack art skill it concerns (in the pm-kit-creative repo) as it works, unless that skill already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
+- Stops: "Visual loop" step 4 of specialty-tech-art/creative.md in the pm-kit-creative repo: a round
+  the critic cannot call visibly closer "stops the loop" and comes back to you with the blocker
+  named: you name the real lever and re-dispatch, or decide it and note why. Two flat rounds in a row
+  is "the hard stop": the consultant gets the best round and its open list to accept (none running:
+  you decide and note it). The builder's brief carries the "Visual loop" section of that file.
+- Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, and each piece of owner art guidance, as it works, into the pm-kit-creative repo's knowledge/asset-generation/lessons/ (the file chosen by its INDEX.md "Adding a lesson"), unless a file there already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
 - Creative library (the pack's LIBRARY.md, in the pm-kit-creative repo, knowledge/asset-generation/LIBRARY.md). The brief names the library
   folder and the category (library path unknown: skip this block and say so). The builder reads that
   category's lessons and searches the entries before generating, then adds what it keeps, with
