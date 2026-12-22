@@ -391,7 +391,14 @@ class PackRefreshTest(PackBase):
 FACE = {'files': ['mcp/blender_server.py', 'knowledge/art/', 'hosts/{host}/shell/mcp/blender_server.py',
                   'tests/blendermcp/'],
         'names': [], 'uses': {}, 'used_by': []}
-CODEX_MANIFEST = '{\n  "name": "pm-kit",\n  "version": "0.1.0"\n}\n'
+CODEX_MANIFEST = ('{\n  "name": "pm-kit",\n  "version": "0.1.0",\n  "skills": ["./content/skills/", "./%s/"],\n'
+                  '  "mcpServers": "./hosts/codex/shell/mcp.json"\n}\n' % ART.rsplit('/', 1)[0])
+# Codex's MCP servers file: a core server and the pack's, each a script from the plugin root
+CODEX_MCP = ('{"mcpServers": {"lock": {"command": "%(c)s", "args": ["hosts/codex/shell/mcp/lock_server.py"]},\n'
+             ' "blender": {"command": "%(c)s", "args": ["hosts/codex/shell/mcp/blender_server.py"]}}}\n')
+# The hooks plugin's fixed-bytes manifest, written as a parse and rewrite would change it (a BOM, other layout)
+HOOKS_MANIFEST = '\ufeff{"name":"pm-kit-hooks",   "version":"1.0.0"}\n'
+HOOKS_MANIFEST_REL = 'hosts/codex/shell/hooks-plugin/.codex-plugin/plugin.json'
 SERVER = '../../../../../mcp/blender_server.py'
 PACK_FILES = {ART + '/SKILL.md': 'art from the pack\n', 'content/packs/creative/skills/paint/SKILL.md': 'paint\n',
               'mcp/blender_server.py': 'x = 2\n', 'knowledge/art/notes.md': 'notes\n',
@@ -406,6 +413,11 @@ def push_kit_side(repo):
     files = {'content/packs.json': json.dumps({'creative': {'mcp': ['blender']}}),
              'content/packs/creative/interface.json': json.dumps(FACE), 'hosts.json': '{"codex": {}}',
              'hosts/codex/shell/plugin.json': CODEX_MANIFEST,
+             'hosts/codex/shell/mcp.json': CODEX_MCP % {'c': 'python'},
+             'hosts/codex/shell/mcp.linux.json': CODEX_MCP % {'c': 'python3'},
+             'hosts/codex/shell/mcp/lock_server.py': 'lock = 1\n',
+             'hosts/codex/shell/mcp/blender_server.py': 'y = 1\n',
+             HOOKS_MANIFEST_REL: HOOKS_MANIFEST,
              PACK_ROOT + '/.claude-plugin/plugin.json': PACK_MANIFEST % ('python', SERVER),
              PACK_ROOT + '/.claude-plugin/plugin.linux.json': PACK_MANIFEST % ('python3', SERVER),
              ART + '/SKILL.md': 'art from the kit\n', ART + '/refs/loop.md': 'loop\n',
@@ -620,6 +632,33 @@ class PackOverlayTest(Base):
         self.assertEqual(plugin_export.export_packs(alone), [])
         laid, _v = self.export(os.path.join(self.k.root, 'b'))
         self.assertEqual(plugin_export.export_packs(laid), [('pm-kit-creative', PACK_ROOT)])
+
+    def shipped_names(self, folder):
+        """The MCP server names of each Codex servers file under `folder`, and every script argument
+        or skills folder the Codex manifests name that the export does not ship (relative to its root)."""
+        names, missing = set(), []
+        for rel in ('hosts/codex/shell/mcp.json', 'hosts/codex/shell/mcp.linux.json'):
+            servers = read_json(os.path.join(folder, *rel.split('/')))['mcpServers']
+            names |= set(servers)
+            missing += [a for s in servers.values() for a in s['args']
+                        if not os.path.isfile(os.path.join(folder, *a.split('/')))]
+        skills = read_json(os.path.join(folder, '.codex-plugin', 'plugin.json'))['skills']
+        missing += [s for s in skills if not os.path.isdir(os.path.join(folder, *s.strip('./').split('/')))]
+        return names, missing
+
+    def test_a_left_out_packs_codex_entries_are_dropped_and_no_other_manifest_changes(self):
+        """No MCP server or skills folder a manifest names is unshipped, with the pack laid over or
+        not; the hooks plugin's fixed bytes and every other byte stay as the tree has them."""
+        self.k.repo.git('rm', '-q', '-r', '--', 'content/packs/creative/skills', 'hosts/codex/shell/mcp/blender_server.py')
+        self.k.repo.git('commit', '-q', '-m', 'the pack moved')
+        self.k.repo.git('push', '-q', 'origin', 'main')
+        self.kit_sha = self.k.repo.git('rev-parse', 'refs/remotes/origin/main')
+        alone, _v = plugin_export.export(self.k.kit, self.kit_sha, os.path.join(self.k.root, 'a'), NOW)
+        self.assertEqual(self.shipped_names(alone), ({'lock'}, []))
+        with open(os.path.join(alone, *HOOKS_MANIFEST_REL.split('/')), 'rb') as fh:
+            self.assertEqual(fh.read(), HOOKS_MANIFEST.encode('utf-8'))
+        laid, _v = self.export(os.path.join(self.k.root, 'b'))
+        self.assertEqual(self.shipped_names(laid), ({'lock', 'blender'}, []))
 
     def test_no_key_writes_no_pack_key_and_names_the_folder_by_the_sha(self):
         folder, version = plugin_export.export(self.k.kit, self.kit_sha, self.k.root, NOW)

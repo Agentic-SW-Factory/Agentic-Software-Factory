@@ -203,7 +203,7 @@ rendered; nor is `compact`, because no per-agent compact key in a Codex agent fi
 `./content/skills/` and each `./content/packs/<pack>/skills/` in the export, so none is copied. Its `retired()` names `hosts/codex/shell/skills`
 and `hosts/codex/shell/boot`, the folders the old hand-made copy needed, and `hosts/codex/shell/hooks`,
 where the hooks were rendered before the hooks plugin, so a file left in any is stale. Its
-manifests are `hosts/codex/shell/plugin.json` (the name and version; the skill folders, `./content/skills/` then every content/packs.json pack's folder, whether the kit holds it or not (`plugin_skills`), and `mcp.json` named from the export root, where the export places it as `.codex-plugin/plugin.json`, docs/plugin-source.md "Layout"; no hooks)
+manifests are `hosts/codex/shell/plugin.json` (the name and version; the skill folders, `./content/skills/` then every content/packs.json pack's folder, whether the kit holds it or not (`plugin_skills`; an export that leaves a pack out drops that folder and the pack's servers from these manifests, docs/plugin-source.md "Packs from their own repository"), and `mcp.json` named from the export root, where the export places it as `.codex-plugin/plugin.json`, docs/plugin-source.md "Layout"; no hooks)
 and `hosts/codex/shell/mcp.json` (the read-only lock server, the hub server and the Blender server). The hooks are the
 fixed-bytes plugin `pm-kit-hooks` in `hosts/codex/shell/hooks-plugin`, written by hand and never
 rendered, since Codex asks for trust again when its bytes change (docs/plugin-source.md "Codex hooks
