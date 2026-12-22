@@ -33,7 +33,15 @@ Read from skill `coordinator-dispatch`, "The brief".
   wrong each round, a fresh dispatch each time. You re-dispatch the builder with its list until the
   verdict is PASS. The style and asset sheets are the director's (roster file, "Tier rules", "Art and
   UI direction"); builds, rigs and fixes keep their tiers. After a PASS the director's final look
-  check runs on the passed round; its gaps reopen the loop.
+  check runs on the passed round; its gaps reopen the loop. The record's one design review approves
+  an envelope: its `## Design` holds every value (parts, files, budgets, look target, STYLE GOAL),
+  and any edit to it needs a fresh review. Rounds inside it follow the critic's list with no fresh design review, noted by the
+  builder in `## Rounds` (a level-2 heading after `## Design`, other sections byte-identical). A new
+  file or part, a raised budget or a changed look target or STYLE GOAL leaves it: the builder reports
+  that and never edits `## Design`; you catch it at the round report (skill branch-review B.2 checks
+  files only). The look guards or tests a builder writes during rounds (not the skill branch-review
+  B.3a `look PASS`/`look FAIL` line) report and never fail a round until the critic passes the look;
+  a guard that cites the record's `## Owner answer` or a rulebook rule binds from the start.
 - Stops: "Visual loop" step 4 of specialty-tech-art/creative.md in the pm-kit-creative repo: a round
   the critic cannot call visibly closer "stops the loop" and comes back to you with the blocker
   named: you name the real lever and re-dispatch, or decide it and note why. Two flat rounds in a row
