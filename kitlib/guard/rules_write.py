@@ -609,7 +609,7 @@ def unread_write(cmd, inv, w):
     for a program that does write there (tar -x, curl -O, ln) is not."""
     if w.text != '.' or cmd.source[w.start:w.end] == '.':
         return False
-    if py_unread(cmd, inv, w) is not None or kit_writer(inv) is not None:
+    if py_unread(cmd, inv, w) is not None or kit_writer(inv):
         return True
     if inv is not None and (inv.name in EVALS or inv.name == 'perl' or inv.via == 'xargs'):
         return True
@@ -621,15 +621,16 @@ def kit_stand_in(inv):
     return [here(inv.word)] if kit_writer(inv) else []
 
 
-def kit_checkouts(event, ctx, cmd, inv, cwd, role, tool):
-    """The write-jail refusal of the first checkout the kit tool `tool` (kit_writer's) acts on outside the session's
-    own repository (jail.same_repo; rules_run.kit_tool_dirs reads them, one it cannot read is not judged), or None."""
-    name, words = tool
-    for w, path, from_c in kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words)[0]:
-        if not jail.same_repo(ctx, path, cwd):
-            d = write_jail(event, ctx, path, cwd, role, '`%s` acts on the checkout %s' % (bare(cmd) or cmd.text, fwd(path)),
-                           tool=from_c and ('-C' if w is not None else 'script'),
-                           pack_land=pack_land(name, words) if from_c else None)
+def kit_checkouts(event, ctx, cmd, inv, cwd, role, tools):
+    """The write-jail refusal of the first checkout a kit tool run of `tools` (kit_writer's, each in turn, each with
+    the pack grant of its own name and Words) acts on outside the session's own repository (jail.same_repo;
+    rules_run.kit_tool_dirs reads them, one it cannot read is not judged), or None."""
+    for name, words in tools:
+        for w, path, from_c in kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words)[0]:
+            d = None if jail.same_repo(ctx, path, cwd) else write_jail(
+                event, ctx, path, cwd, role, '`%s` acts on the checkout %s' % (bare(cmd) or cmd.text, fwd(path)),
+                tool=from_c and ('-C' if w is not None else 'script'),
+                pack_land=pack_land(name, words) if from_c else None)
             if d:
                 return d
     return None
@@ -639,8 +640,8 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
     """(Decision or None, searched) for the write target `w` of shell_writes read from `base`
     (OUTER, or the folder a Start-Process -WorkingDirectory names)."""
     tool = kit_writer(inv) if base is OUTER and w.text == '.' and cmd.source[w.start:w.end] != '.' and \
-        not net_stand_in(cmd, w) else None
-    if tool is not None:
+        not net_stand_in(cmd, w) else []
+    if tool:
         # a kit tool that writes: its checkouts, not files; python's PowerShell-unsure route goes on as before
         d = kit_checkouts(event, ctx, cmd, inv, cwd, role, tool)
         if d or py_unread(cmd, inv, w) != PY_PS_WHY:

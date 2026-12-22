@@ -58,9 +58,9 @@ def _remove(folder):
     os.rmdir(folder)
 
 
-def assert_divides(case, hw, allowed):
+def assert_divides(case, hw, allowed, divisions=DIVISIONS):
     """Every division of hw: no id in two slots, none outside `allowed`, and the default covers it."""
-    for d in DIVISIONS:
+    for d in divisions:
         with case.subTest(division=d):
             L = lay.derive(hw, dict(d))
             flat = [i for s in L["slots_cpu"] for i in s]
@@ -233,7 +233,13 @@ class LiveSys(unittest.TestCase):
         hw = lay.detect()
         self.assertEqual(hw["source"]["cpu"], "linux")
         self.assertLessEqual(set(hw["threads"]), set(os.sched_getaffinity(0)))
-        assert_divides(self, hw, hw["threads"])
+        # a runner may have fewer threads than a division asks: derive refuses that one, rightly
+        fits = [d for d in DIVISIONS if d.get("cpu_slot_threads", 0) <= len(hw["threads"])]
+        for d in DIVISIONS:
+            if d not in fits:
+                with self.subTest(division=d), self.assertRaisesRegex(ValueError, "outside 0-%d" % len(hw["threads"])):
+                    lay.derive(hw, dict(d))
+        assert_divides(self, hw, hw["threads"], fits)
         print("\nlive look: threads %s, cores %d, l3 %d, memory %s MB, gpus %s, failed %s, problems %s"
               % (hw["threads"], len(hw["cores"]), len(hw["l3"]), hw["memory_mb"],
                  [(g["name"], g["vram_mb"]) for g in hw["gpus"]], hw["failed"], hw["problems"]))

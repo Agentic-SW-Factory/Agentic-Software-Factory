@@ -83,6 +83,8 @@ def lock_mcp(event, ctx, tool, role):
 # name the shell builds at run time and python code that imports the package are not read.
 UI_NAME_RE = re.compile(r'(?i)^reserve_ui(?:\.pyw?)?$')
 OPENERS = ('invoke-item', 'ii', 'explorer')     # open a file through its association: runs a .pyw
+START_SWITCH_RE = re.compile(r'(?i)^//(?:d.*|b|i|wait|min|max|low|normal|high|realtime|abovenormal|belownormal|'
+                             r'separate|shared|node|affinity|machine)$')  # cmd's start switches as Git Bash spells them
 # the interpreters the guard knows: commands.PYTHON_RE plus the pyw launcher
 PY_RUN_RE = re.compile(r'^(python|pythonw|py|pyw)(\d+(\.\d+)*)?$')
 LOCK_SCRIPT = 'machine_lock.py'
@@ -95,16 +97,15 @@ OWNER_LOCK_WHY = ('owner-only lock tools are run by the owner, not agents; the l
                   'as a second layer. Ask the owner to make the change. To see the lock state:')
 
 
-def tool_run(inv):
+def tool_run(inv, every=False):
     """(name, Words) for the file the invocation `inv` runs, or None: its program's base name
     (commands.base_name) and arguments; python's script (its first operand) or -m module (as
     <its last part>.py) and the words after it; PowerShell's .ps1 script; a POSIX shell's script
     (its first operand; -c text and -s standard input are None); the file an opener
-    (Invoke-Item, explorer, Git Bash's start) opens. The kit command (`kit X`, tools/kit.py X,
-    -m tools.kit X) is read as the tool X it runs (kit_run). python -c, standard input and a
-    program or script the text does not show are None: the guard reads what a line runs, not
-    what it builds."""
-    return kit_run(_tool_run(inv))
+    (Invoke-Item, explorer, Git Bash's start) opens; with `every`, the list of each run it may be (_tool_run).
+    The kit command (`kit X`, tools/kit.py X, -m tools.kit X) is read as the tool X it runs (kit_run). python -c,
+    standard input and a program or script the text does not show are None: the guard reads what a line runs."""
+    return [r for r in map(kit_run, _tool_run(inv, True)) if r] if every else kit_run(_tool_run(inv))
 
 
 def kit_run(run):
@@ -119,16 +120,13 @@ def kit_run(run):
     return (script, rest) if script else run
 
 
-def script_run(inv):
-    """tool_run, with runpy's module argument (`python -m runpy tools.X`) read as the script it
-    runs, the kit command's included (`-m runpy tools.kit X` is X.py)."""
-    run = tool_run(inv)
-    if run is not None and run[0] == 'runpy.py':
-        words = run[1]
-        if not words or words[0].dyn:
-            return None
-        run = kit_run((words[0].text.rsplit('.', 1)[-1].lower() + '.py', words[1:]))
-    return run
+def script_run(inv, every=False):
+    """tool_run (`every`: each of its runs, a list), with runpy's module argument (`python -m runpy
+    tools.X`) read as the script it runs, the kit command's included (`-m runpy tools.kit X` is X.py)."""
+    runs = [r if r is None or r[0] != 'runpy.py' else None if not r[1] or r[1][0].dyn else
+            kit_run((r[1][0].text.rsplit('.', 1)[-1].lower() + '.py', r[1][1:]))
+            for r in (tool_run(inv, True) if every else [tool_run(inv)])]
+    return [r for r in runs if r] if every else runs[0]
 
 
 # a computed script word whose text ends in a literal file name after a slash or backslash
@@ -153,18 +151,29 @@ def computed_script(inv):
     return (m.group(1).lower(), args[end:]) if m else None
 
 
-def _tool_run(inv):
+def _tool_run(inv, every=False):
+    """tool_run's run before kit_run. With `every`, each run `inv` may be, in word order, never re-sorted: for an
+    opener, each part of each word split at `,;=` (but START_SWITCH_RE's first part and the one after explorer's
+    /select,), the word's later parts (synthetic, its span) and the words after it its arguments
+    (docs/guard-owner.md "Owner lock tools"). Alone: the first of them whose word is not `/`-led, today's single reading."""
     if inv is None or inv.dyn:
-        return None
+        return [] if every else None
     name, args = inv.name or '', list(inv.args)
-    if name in OPENERS or (name == 'start' and inv.via != 'start-process'):
-        while args and (args[0].text.startswith('/') or not args[0].text):   # start [/opts] ["title"]
-            args.pop(0)
-        if not args or args[0].dyn:
-            return None
-        if name in OPENERS:
-            return cm.base_name(args[0].text), args[1:]
-        name, args = cm.base_name(args[0].text), args[1:]
+    if name not in OPENERS and (name != 'start' or inv.via == 'start-process'):
+        return [_program_run(name, args)] if every else _program_run(name, args)
+    runs = []
+    for k, w in enumerate(args):
+        parts = [''] if w.dyn else re.split('[,;=]', w.text)
+        skip = 0 if name == 'start' and START_SWITCH_RE.match(parts[0]) else \
+            1 if name == 'explorer' and parts[0].lower() == '/select' else -1
+        runs += [(w, None if w.dyn else (cm.base_name(re.sub(r'^-\w+:', '', p)), [
+            sh.Word(q, False, w.start, w.end, synth=True) for q in parts[i + 1:] if q] + args[k + 1:]))
+            for i, p in enumerate(parts) if (p or w.dyn) and i != skip]
+    runs = [(w, _program_run(*r) if r and name == 'start' else r) for w, r in runs]
+    return [r for _, r in runs] if every else next((r for w, r in runs if not w.text.startswith('/')), None)
+
+
+def _program_run(name, args):
     if name in cm.PS_SHELLS:
         for k, a in enumerate(args):
             if a.text.lower().endswith('.ps1') and not a.dyn:
@@ -201,10 +210,7 @@ def _tool_run(inv):
 
 def tool_words(words):
     """The texts of tool_run's Words, one holding spaces split (a Start-Process -ArgumentList string)."""
-    out = []
-    for w in words:
-        out.extend(w.text.split() if ' ' in w.text else [w.text])
-    return out
+    return [t for w in words for t in (w.text.split() if ' ' in w.text else [w.text])]
 
 
 def lock_owner_write(words):
@@ -213,11 +219,7 @@ def lock_owner_write(words):
     (tools/machine_lock.py): hold whole|half|slots, division --set|--default, game on|off|set,
     top (move a waiting run to the front), stop --force. Reads, runs, agent holds and bookings, and ending one's own run or hold stay
     open; the lock's own check refuses an agent the rest (kitlib.lock.api.authorize)."""
-    head = []
-    for w in words:
-        if w == '--':
-            break
-        head.append(w)
+    head = words[:words.index('--')] if '--' in words else list(words)
     pos, k = [], 0
     while k < len(head):
         t = head[k]
@@ -263,22 +265,19 @@ def owner_tool_run(inv):
     """What the invocation `inv` runs of the owner's tools (tool_run), as text, or None: reserve_ui;
     the lock CLI with an owner-only write (lock_owner_write); a machine setup entry point
     (SETUP_SCRIPTS) with --apply / -Apply before any `--`. Its dry run is None."""
-    run = tool_run(inv)
-    if run is None:
-        return None
-    name, words = run
-    if UI_NAME_RE.match(name):
-        return 'reserve_ui, the owner\'s lock reservation UI'
-    texts = tool_words(words)
-    if name == LOCK_SCRIPT:
-        found = lock_owner_write(texts)
-        return 'machine_lock.py %s' % found if found else None
-    style = SETUP_SCRIPTS.get(name)
-    for t in texts if style else ():
-        if t == '--':
-            break
-        if SETUP_APPLY[style].match(t):
-            return '%s %s' % (name, t)
+    for name, words in tool_run(inv, True):
+        if UI_NAME_RE.match(name):
+            return 'reserve_ui, the owner\'s lock reservation UI'
+        texts = tool_words(words)
+        found = lock_owner_write(texts) if name == LOCK_SCRIPT else None
+        if found:
+            return 'machine_lock.py %s' % found
+        style = SETUP_SCRIPTS.get(name)
+        for t in texts if style else ():
+            if t == '--':
+                break
+            if SETUP_APPLY[style].match(t):
+                return '%s %s' % (name, t)
     return None
 
 
@@ -620,13 +619,10 @@ def hub_texts(text):
 
 
 def hub_run_args(inv):
-    """The Words after the hub tool when `inv` runs it (script_run: python with tools/hub.py as
-    its script, or -m tools.hub; tools/hub.py run as the program itself; runpy's module argument,
-    `python -m runpy tools.hub`, read as the script; the kit command's `kit hub`), else None."""
-    run = script_run(inv)
-    if run is None or run[0] != HUB_SCRIPT:
-        return None
-    return run[1]
+    """[the Words after the hub tool] for each run of `inv` that is it (script_run, every: python with tools/hub.py
+    as its script, or -m tools.hub; tools/hub.py run as the program itself, an opener's each run included; runpy's
+    module argument, `python -m runpy tools.hub`, read as the script; the kit command's `kit hub`), else None."""
+    return [r[1] for r in script_run(inv, True) if r[0] == HUB_SCRIPT] or None
 
 
 def hub_owner_run(parsed):
@@ -658,7 +654,7 @@ def hub_run_verb(cmd):
         readings.append(cm.Invocation(inv.name, inv.path, [sh.Word(t, False, *span, synth=True) for t in argv], cmd,
                                       False, inv.index, word=inv.word))
     runs = [hub_run_args(r) for r in readings]
-    for words in runs:
+    for words in [ws for found in runs for ws in found or [None]]:
         verb = words is not None and hubg.owner_verb(
             [hubg.Word(w.text, w.dyn or (ps and argv is None and ps_native_unsure(w))) for w in words])
         if verb:

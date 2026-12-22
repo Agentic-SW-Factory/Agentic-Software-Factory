@@ -758,6 +758,20 @@ class OwnerLockTools(unittest.TestCase):
         ('ps', 'cmd /c start /b pythonw reserve_ui.pyw'),
         ('ps', 'explorer reserve_ui.pyw'),
         mark(WINDOWS_BLOCKED, ('bash', 'explorer.exe %s' % UI_WIN)),
+        # an opener's every word it may open, split at , ; = (docs/guard-owner.md "Owner lock tools")
+        ('ps', 'ii -Path reserve_ui.pyw'),
+        ('ps', 'Invoke-Item -LiteralPath reserve_ui.pyw'),
+        ('ps', 'ii -Path:reserve_ui.pyw'),
+        ('ps', 'ii a.txt,reserve_ui.pyw'),
+        ('ps', 'explorer /n,reserve_ui.pyw'),
+        ('ps', 'explorer /e,reserve_ui.pyw'),
+        ('ps', 'explorer /root,reserve_ui.pyw'),
+        ('ps', "explorer '/..\\tools\\reserve_ui.pyw'"),
+        ('ps', 'explorer /select,a.txt,reserve_ui.pyw'),
+        ('bash', 'start /min pythonw reserve_ui.pyw'),
+        ('bash', 'start //b,%s' % UI),
+        ('bash', 'start //b,python "%s" reserve whole --for 1h' % LIVE),
+        ('bash', "start '//wait;%s'" % UI),
         ('bash', 'python -m reserve_ui'),
         # the live lock CLI's owner writes
         ('bash', 'python %s reserve whole --for 2h' % LIVE),
@@ -815,6 +829,10 @@ class OwnerLockTools(unittest.TestCase):
         ('ps', 'git show HEAD:%s' % UI_REL),
         ('bash', 'git log --oneline -- %s' % UI_REL),
         ('bash', 'git commit --dry-run -m "port reserve_ui.pyw" -- %s' % UI_REL),
+        # explorer's /select, file is selected in a folder window, not opened (PowerShell's parser reads an unquoted
+        # a,b as two words, and so judges the file, as before)
+        ('bash', 'explorer /select,reserve_ui.pyw'),
+        ('bash', 'explorer /select,%s' % UI),
         # python -m of another module that only names reserve_ui
         ('bash', 'python -m py_compile %s' % UI_REL),
         ('ps', 'python -m pytest -k reserve_ui'),

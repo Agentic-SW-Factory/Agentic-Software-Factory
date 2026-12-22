@@ -816,12 +816,38 @@ class KitToolCheckouts(Base):
             ('ps', "kit commit -C '%s' -m '' x.py" % peer),         # (kit.cmd: a quote is cmd-reparse's)
             ('ps', "& '%s/tools/commit.py' -C '%s' -m '' x.py" % (kit, peer))])
 
+    def test_every_word_an_opener_may_open_is_judged(self):
+        # docs/guard-owner.md "Owner lock tools": Git Bash hands cmd a /-led word as a path, so neither its place nor a
+        # title is modelled; only start's own // switches and explorer's /select, file are not read as the run
+        kit, peer, nw = self.kit, self.peer, '-C "%s" kit/x' % self.peer
+        rooted = kit[2:] if kit[1:2] == ':' else kit            # a path from the drive's root, or POSIX's own
+        rows = [('bash', 'start /min "%s/tools/new_worktree.py" %s' % (kit, nw)),
+                ('bash', "start '/..\\..\\kit\\tools\\new_worktree.py' %s" % nw),
+                ('bash', 'start //D. "%s/tools/new_worktree.py" %s' % (kit, nw)),
+                ('bash', 'start //affinity 3 "%s/tools/new_worktree.py" %s' % (kit, nw)),
+                ('bash', 'start //d "%s" "%s/tools/new_worktree.py" %s' % (peer, kit, nw)),
+                ('bash', 'start //b,"%s/tools/new_worktree.py" %s' % (kit, nw)),
+                # the first writer, read from the title, stops at `--`; the second is its own run
+                ('bash', 'start "a b/commit.py" "%s/tools/worktree_remove.py" -- -C "%s"' % (kit, peer)),
+                ('ps', "ii '%s/tools/new_worktree.py' -C '%s' kit/x" % (rooted, peer))]
+        rows += [('ps', "%s'%s/tools/new_worktree.py' -C '%s' kit/x" % (pre, kit, peer))
+                 for pre in ('ii -Path ', 'ii -LiteralPath ', 'ii -Path:', "ii 'a.txt',")]
+        if kit[1:2] == ':':                                     # Git Bash's /<drive>/ spelling
+            rows.append(('bash', 'start "/%s%s/tools/new_worktree.py" %s' % (kit[0].lower(), rooted, nw)))
+        self.refused(rows)
+
     def test_with_no_c_the_folder_it_runs_in_is_judged(self):
         d = self.jailed(self.run_bash('cd "%s"; %s' % (self.pw, self.tool('commit', '-m x a.py'))))
         self.assertTrue(d.instead.startswith('cd '), d.instead)
         self.assertIn(W.fwd(self.w.wt), W.fwd(d.instead))
         # render_content's checkout is its script's own: the kit export, outside every jail and no repository
         self.refused([('bash', self.tool('render_content', '--write'))], instead=SCRIPT_INSTEAD)
+        # an opener's run: its script is its own part of a word, read where it stands, never another run's
+        rc = '%s/tools/render_content.py' % self.kit
+        self.refused([('bash', "start '%s,--write'" % rc), ('bash', "start 'a.txt,%s'" % rc),
+                      ('bash', "start 'python,%s,--write'" % rc), ('bash', "start '%s,x/render_content.py'" % rc),
+                      ('bash', 'start "x/render_content.py" "%s"' % rc), ('ps', "ii -Path:'%s'" % rc)],
+                     instead=SCRIPT_INSTEAD)
         self.passed([('bash', self.tool('hub', 'questions list')), ('bash', self.tool('machine_lock', 'status'))])
         # not a kit tool: GitHub's hub, node, from a foreign folder
         self.passed([('bash', 'cd "%s"; node x.js' % self.peer), ('bash', 'cd "%s"; hub pr list' % self.peer)])
@@ -913,6 +939,9 @@ class KitToolCheckouts(Base):
                      instead=PACK_OTHER)
         self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x'))], instead=PACK_OTHER,
                      env=COORDINATOR)                                               # the coordinator's subagent
+        # each run has its own grant: new_worktree's does not reach the commit behind it
+        self.refused([('bash', 'start "%s/tools/new_worktree.py" "%s/tools/commit.py" -C "%s"'
+                       % (self.kit, self.kit, self.peer))], instead=PACK_OTHER)
         # no -C: the folder it runs in, which no grant reaches; the Instead is a cd to the session's checkout
         d = self.jailed(self.run_bash('cd "%s"; %s' % (self.peer, self.tool('new_worktree', 'pack/x'))))
         self.assertTrue(d.instead.startswith('cd '), d.instead)

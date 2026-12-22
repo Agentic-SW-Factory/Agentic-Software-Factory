@@ -376,18 +376,16 @@ ROOT_OPTS = ('--r', '--ro', '--roo', '--root')          # machine_paths' -C alia
 
 
 def kit_writer(inv):
-    """(the tool's lower-case .py name, its Words) when `inv` runs a kit tool that writes (KIT_TOOL_WRITES), in any
-    form rules_owner reads a run by (python's script, -m and -m runpy, a .py as the program, an opener, the kit
-    command, a computed folder; the bare program `gate` as gate.py), a lookalike name too; else None: another
-    program, a reader, a gate run that runs nothing (gate_words_nothing), and Start-Process, whose words the guard
-    does not read whole (its own unread route stays). xargs is read: its input is words kit_tool_dirs cannot read."""
+    """[(the tool's lower-case .py name, its Words)] for each run of `inv` that is a KIT_TOOL_WRITES tool, in word
+    order, in any form rules_owner reads (python's script, -m, -m runpy, a .py as the program, an opener's every run,
+    the kit command, a computed folder; bare `gate` as gate.py), lookalikes too; not a reader, a gate run of nothing
+    (gate_words_nothing) or Start-Process (its own unread route). xargs is read: kit_tool_dirs cannot read its input."""
     if inv is None or inv.via == 'start-process':
-        return None
-    run = rules_owner.script_run(inv) or rules_owner.computed_script(inv)
-    name = run and ('gate.py' if run[0].lower() == 'gate' else run[0].lower())
-    if not name or name not in KIT_TOOL_WRITES or (name == 'gate.py' and gate_words_nothing(list(run[1]))):
-        return None
-    return name, list(run[1])
+        return []
+    runs = rules_owner.script_run(inv, True) + [rules_owner.computed_script(inv)]
+    names = [r and ('gate.py' if r[0].lower() == 'gate' else r[0].lower()) for r in runs]
+    return [(n, list(r[1])) for n, r in zip(names, runs) if n and n in KIT_TOOL_WRITES and
+            not (n == 'gate.py' and gate_words_nothing(list(r[1])))]
 
 
 def pack_land(name, words):
@@ -411,7 +409,8 @@ def kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words):
     (ps_nest_unsure), one comes before the tool's words or its last -C, or one after that may split into a word read
     as a -C (PS_SPLIT_C_RE)."""
     full = [inv.word] + list(inv.args) if inv.word is not None else list(inv.args)
-    start = next((i for i, x in enumerate(full) if words and x is words[0]), len(full))
+    start = next((i + (x is not words[0]) for i, x in enumerate(full) if words and (x is words[0] or words[0].synth and
+                  x.start is not None and x.start == words[0].start)), len(full))   # a part of a word: after it
     home, base = getattr(ctx, 'home', None), cmd.cwd   # None after an unknown cd: no relative -C is read
     out, unreadable, marked, last, k = [], inv.via == 'xargs', False, -1, 0
     while k < len(words):
@@ -440,21 +439,25 @@ def kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words):
     if marked:
         return out, unreadable
     if name in SCRIPT_CHECKOUT:
-        top = script_checkout(ctx, cmd, inv, cwd, name, full)
+        top = script_checkout(ctx, cmd, inv, name, full, start, words)
         return ([(None, top, True)], unreadable) if top else ([], True)
     return ([(None, cmd.cwd, False)], unreadable) if cmd.cwd else ([], True)
 
 
-def script_checkout(ctx, cmd, inv, cwd, name, full):
+def script_checkout(ctx, cmd, inv, name, full, start, words):
     """The checkout holding the kit tool `name`'s script (its folder's parent): the kit's for the kit command, the
-    command's directory for -m; None when the script's word is computed or does not resolve."""
+    command's directory for -m; None when it is computed or does not resolve. An opener's: the last part
+    (rules_owner._tool_run's) before the run's Words `words` (at `start` in `full`) and their own parts."""
     if inv.name == cm.KIT:
         return ctx.kit
-    w = next((x for x in full if cm.base_name(x.text) in (name, cm.KIT_SCRIPT)), None)
-    if w is None:
-        return cmd.cwd
-    path = None if w.dyn else sh.resolve_path(w.text, cmd.cwd, cmd.shell, getattr(ctx, 'home', None))
-    return path and os.path.dirname(os.path.dirname(path))
+    cut = inv.name in rules_owner.OPENERS + ('start',)
+    hit = [(x, re.sub(r'^-\w+:', '', p) if cut else p) for x in (full[:start] if cut else full)
+           for p in (re.split('[,;=]', x.text) if cut and not x.dyn else [x.text]) if p]
+    n = sum(x.synth and x.start == words[0].start for x in words) if cut and full[start:start + 1] != words[:1] else 0
+    w, t = next(((x, p) for x, p in (reversed(hit[:len(hit) - n]) if cut else hit)
+                 if cm.base_name(p) in (name, cm.KIT_SCRIPT)), (None, None))
+    path = None if w is None or w.dyn else sh.resolve_path(t, cmd.cwd, cmd.shell, getattr(ctx, 'home', None))
+    return cmd.cwd if w is None else path and os.path.dirname(os.path.dirname(path))
 
 
 def heavy(event, ctx, cmd, inv, cwd, role):
