@@ -365,8 +365,11 @@ KIT_TOOL_WRITES = frozenset('%s.py' % n for n in (
     'backlog_audit', 'maint_lint', 'branch_overlap', 'delegated', 'hub', 'kit_tests', 'launch', 'lock_release_check',
     'machine_lock', 'machine_setup', 'no_window', 'pm_data', 'plugin_refresh', 'render_content',
     'worktree_sweep_task', 'stray_restore', 'ci_ratchet', 'node', 'account_inventory', 'pinned_feed', 'kit_stubs'))
-# a coordinator's landing tools, the one kit use of a pack's main checkout (rules_edit.write_jail's pack_land)
-PACK_LAND_TOOLS = ('land.py', 'verdict.py', 'new_worktree.py', 'worktree_remove.py')
+# the kit tools a pack's main checkout takes (pack_land, rules_edit.write_jail): new_worktree from every jailed
+# session of a repository that uses the pack, the landing tools from a coordinator only
+PACK_ANY, PACK_COORDINATOR = 'any session', 'coordinator'
+PACK_NEW_TOOL = 'new_worktree.py'
+PACK_LAND_TOOLS = ('land.py', 'verdict.py', 'worktree_remove.py')
 SCRIPT_CHECKOUT = ('agent_roster.py', 'render_content.py', 'lock_release_check.py')   # -C's default: the script's
 HAND_PARSED = ('worktree_remove.py', 'redfirst.py')     # they read a -C after a `--` too
 ROOT_OPTS = ('--r', '--ro', '--roo', '--root')          # machine_paths' -C alias, argparse abbreviations
@@ -388,9 +391,14 @@ def kit_writer(inv):
 
 
 def pack_land(name, words):
-    """True when the kit tool `name` with its Words `words` is one of PACK_LAND_TOOLS, or gate.py's wait-result."""
-    return name in PACK_LAND_TOOLS or (name == 'gate.py' and bool(words) and not words[0].dyn and
-                                       words[0].text == 'wait-result')
+    """The grant the kit tool `name` with its Words `words` has at a pack's main checkout: PACK_ANY for
+    PACK_NEW_TOOL, PACK_COORDINATOR for PACK_LAND_TOOLS and gate.py's wait-result, else None."""
+    if name == PACK_NEW_TOOL:
+        return PACK_ANY
+    if name in PACK_LAND_TOOLS or (name == 'gate.py' and bool(words) and not words[0].dyn and
+                                   words[0].text == 'wait-result'):
+        return PACK_COORDINATOR
+    return None
 
 
 def kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words):

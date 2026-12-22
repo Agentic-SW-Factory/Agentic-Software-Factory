@@ -29,10 +29,11 @@ An agent session writes only inside its roots:
                    and so reaches its main checkout. Each member's read-only and add-only data roots
                    join as PEER roots, which only deny: judge never counts one as an allow.
   pack repos       the machine config's plugin_packs main checkouts of the packs the session's .kit.json
-                   writes true (pack_tops). A file write and git that changes a checkout reach their
-                   linked worktrees under them (sibling with packs; a kit tool's -C and git's made
-                   paths stay group-only); never the main checkout, except kit-coord's worktree_new
-                   for a coordinator (pack_top, kitlib.guard.mcpcheckout). PEER roots as a member's.
+                   writes true (pack_tops). A file write, git that changes a checkout and a kit tool's -C
+                   reach their linked worktrees under them (sibling with packs; a folder git makes stays
+                   group-only); never the main checkout, but new_worktree.py's -C for every session, a
+                   coordinator's landing tools (rules_run.pack_land) and kit-coord's worktree_new for a
+                   coordinator (pack_top, kitlib.guard.mcpcheckout). PEER roots as a member's.
 A root of any kind on, over or inside either home machine config folder or (Linux) the user's PM-repo
 pointer file (user_pointer_file), or on or inside the PM repository's <pointer>/.pm-kit, is dropped unless it is read-only (roots, touches_config): a data
 root, TMP or AGENT_TEMP at the home folder would otherwise open the machine config. A root that
