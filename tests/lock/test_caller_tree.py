@@ -9,6 +9,7 @@ from unittest import mock
 
 from kitlib.lock import run, store
 
+from tests.lock.helpers import StoreCase, clean_env
 from tests.platform.fakeproc import FakeProc, patched
 from tests.platforms import windows_only
 
@@ -80,6 +81,29 @@ class ExitedShell(unittest.TestCase):
         # A detached start made here passes the same ancestry on (MACHINE_LOCK_ORIGIN).
         origin = self.booked(table, lambda: run.origin_value())
         self.assertEqual(run.origin_pairs({run.ORIGIN_ENV: origin}), [tuple(a) for a in anc])
+
+    def test_a_booking_from_a_shell_its_agent_host_lost_is_refused(self):
+        # OBSERVED 2026-12-22: `machine_lock.py run ... > log 2>&1 & echo ok` in a Bash-tool
+        # shell. The outer shell exited at once with no handle kept on it, so the walk stopped at
+        # the stub under it: the run recorded its session but no agent host, and its own session's
+        # stop was refused as another session's.
+        # The agent host still runs, but the exited shell's recorded parent is gone: no link.
+        table = {ME: FakeProc(400, PWSH, False, 'python.exe'),
+                 PWSH: FakeProc(390, SHELL, False, 'bash.exe'),
+                 SHELL: FakeProc(300, GONE, True, None),
+                 HOST: FakeProc(200, GONE, False, 'claude.exe')}
+        env = {'CLAUDE_CODE_SESSION_ID': 'sess-a'}
+        anc, _me = self.booked(table)
+        self.assertNotIn([HOST, 200], anc)
+        self.assertFalse(store.owns({'role': 'agent', 'host': [HOST, 200]}, {'ancestors': anc}))
+        why = self.booked(table, lambda: run.orphan_refusal(False, env))
+        self.assertIn('sess-a', why)
+        self.assertIn('Instead:', why)
+        # The same session under its live host books.
+        hosted = {ME: FakeProc(400, SHELL, False, 'python.exe'),
+                  SHELL: FakeProc(300, HOST, True, 'bash.exe'),
+                  HOST: FakeProc(200, GONE, False, 'claude.exe')}
+        self.assertIsNone(self.booked(hosted, lambda: run.orphan_refusal(False, env)))
 
     def test_an_exited_shells_parent_pid_reused_by_a_newer_agent_host_owns_nothing(self):
         # SHELL's recorded parent pid now names a claude.exe made after it: another session.
@@ -253,6 +277,64 @@ class LauncherRole(unittest.TestCase):
                  CARRIER: FakeProc(300, SVCHOST, False, 'pythonw.exe'),
                  SVCHOST: FakeProc(100, GONE, False, 'svchost.exe', opens=False)}
         self.assertEqual(self.role(table, [(PWSH, 400), (CARRIER, 300)]), 'owner')
+
+
+class OrphanRefusal(unittest.TestCase):
+    """run.orphan_refusal on a stubbed walk and listing, so it runs on either platform: a booking
+    whose environment names a session but whose tree reaches no agent host is refused, but for
+    the cases its tree is out of sight by design or cannot be read."""
+
+    SESSION = {'CLAUDE_CODE_SESSION_ID': 'sess-a'}
+    SNAP = [(HOST, 1, 'claude.exe'), (SHELL, HOST, 'bash.exe')]
+
+    def refusal(self, walk, env=None, detached=False, snap=None):
+        listing = mock.Mock(side_effect=snap) if isinstance(snap, Exception) else (
+            lambda: self.SNAP if snap is None else snap)
+        with mock.patch.object(run, 'own_walk', walk if callable(walk) else lambda: walk), \
+                mock.patch.object(store.process, 'snapshot', listing), \
+                mock.patch.object(store, 'agent_hosts', lambda *a: frozenset({'claude.exe'})):
+            return run.orphan_refusal(detached, self.SESSION if env is None else env)
+
+    def test_no_agent_host_among_a_read_tree_is_refused(self):
+        self.assertIn('Instead:', self.refusal([[SHELL, 300]]))
+        self.assertIsNotNone(self.refusal([]))           # its first parent was already gone
+
+    def test_an_agent_host_among_the_tree_books(self):
+        self.assertIsNone(self.refusal([[SHELL, 300], [HOST, 200]]))
+
+    def test_what_is_not_checked_books(self):
+        nest = {run.NEST_ENV: 'r-20261222T204333Z-e9c172:10:20'}     # a held run's job (W1)
+        for env, detached in (({}, False), (self.SESSION, True),
+                              (dict(self.SESSION, **{store.DETACHED_ENV: '1'}), False),
+                              (dict(self.SESSION, **nest), False)):
+            with self.subTest(env=env, detached=detached):
+                self.assertIsNone(self.refusal([[SHELL, 300]], env, detached))
+
+    def test_a_malformed_nest_marker_is_checked(self):
+        self.assertIsNotNone(self.refusal([[SHELL, 300]], dict(self.SESSION, **{run.NEST_ENV: 'x'})))
+
+    def test_a_tree_or_listing_that_cannot_be_read_books(self):
+        self.assertIsNone(self.refusal(mock.Mock(side_effect=OSError('no tree'))))
+        self.assertIsNone(self.refusal([[SHELL, 300]], snap=OSError('no listing')))
+
+
+class OrphanBooking(StoreCase):
+    """book() on a scratch store, the walk and listing stubbed: a booking orphan_refusal refuses
+    raises exit 10 (EXIT_REQUIRE) and leaves no record."""
+
+    def test_an_orphaned_booking_is_refused_with_no_record(self):
+        env = clean_env(CLAUDE_CODE_SESSION_ID='sess-a')
+        with mock.patch.object(run, 'own_walk', lambda: [[SHELL, 300]]), \
+                mock.patch.object(store.process, 'snapshot', lambda: OrphanRefusal.SNAP), \
+                mock.patch.object(store, 'agent_hosts', lambda *a: frozenset({'claude.exe'})), \
+                self.assertRaises(store.LockError) as got:
+            run.book('engine-test', 'kit', 'orphan', cores=1, no_wait=True, store=self.store,
+                     env=env)
+        self.assertEqual(got.exception.code, store.EXIT_REQUIRE)
+        self.assertIn('Instead:', str(got.exception))
+        for folder in ('active', 'ended'):
+            path = os.path.join(self.root, folder)
+            self.assertEqual(os.listdir(path) if os.path.isdir(path) else [], [], folder)
 
 
 class SessionHost(unittest.TestCase):

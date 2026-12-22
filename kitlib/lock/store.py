@@ -292,6 +292,16 @@ def chain_host(chain, names, hosts=None):
 
 
 
+def host_images(pairs, snap=None, hosts=None):
+    """[[pid, ctime]], sorted, of the pairs ([pid, ctime]) the process listing (snap, default
+    process.snapshot()) names as an agent host image (hosts, default agent_hosts()). Raises when
+    the listing or the host registry cannot be read: that is never "no host"."""
+    snap = process.snapshot() if snap is None else snap
+    hosts = agent_hosts() if hosts is None else hosts
+    names = {int(p): (n or "").lower() for p, _pp, n in snap}
+    return sorted([int(p), int(c)] for p, c in pairs if names.get(int(p)) in hosts)
+
+
 def booking_hosts(pairs, snap=None, hosts=None, live=None):
     """[[pid, ctime]] of the agent hosts among pairs ([pid, ctime], a run's ancestors at its
     booking, run.run_ancestors): each one the process listing (snap, default process.snapshot())
@@ -303,11 +313,8 @@ def booking_hosts(pairs, snap=None, hosts=None, live=None):
     is none, and when the listing or the host registry cannot be read: such a run is never taken
     as stale."""
     try:
-        snap = process.snapshot() if snap is None else snap
-        hosts = agent_hosts() if hosts is None else hosts
         live = wrapper_state if live is None else live
-        names = {int(p): (n or "").lower() for p, _pp, n in snap}
-        found = sorted([int(p), int(c)] for p, c in pairs if names.get(int(p)) in hosts)
+        found = host_images(pairs, snap, hosts)
         if any(live(p, c) is not True for p, c in found):
             return []
         return found
