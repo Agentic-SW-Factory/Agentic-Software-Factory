@@ -48,6 +48,7 @@ WEEK = datetime.timedelta(days=7)
 PICK_LIMIT = 95          # pick-account's default
 FRACTION = re.compile(r'\.\d{7,}')   # PowerShell ToString('o') writes 7 fraction digits
 TIMEOUT = 300
+TIMED_OUT = 'claude ran past %d s'   # Runner.run's text when it timed out (not an OSError's)
 INSTALLED = ('plugins', 'installed_plugins.json')   # Claude Code's install record, in an account folder
 KNOWN_MARKETPLACES = ('plugins', 'known_marketplaces.json')   # its marketplaces, in an account folder
 USER_SCOPE = 'user'
@@ -597,15 +598,16 @@ class Runner(object):
     def available(self):
         return bool(self.claude)
 
-    def run(self, args, folder):
-        """(rc, output text); rc None when claude could not start or ran past the timeout."""
+    def run(self, args, folder, cwd=None):
+        """(rc, output text); rc None when claude could not start or ran past the timeout. cwd: the
+        folder it runs in (None: this process's)."""
         try:
             r = self.run_proc([self.claude] + list(args), env=env_for(folder, self.home, self.environ),
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=self.timeout,
+                              stderr=subprocess.STDOUT, timeout=self.timeout, cwd=cwd,
                               creationflags=job.no_window_flags(0))
         except subprocess.TimeoutExpired:
-            return None, 'claude ran past %d s' % self.timeout
+            return None, TIMED_OUT % self.timeout
         except OSError as e:
             return None, 'cannot run claude: %s' % e
         out = r.stdout or b''

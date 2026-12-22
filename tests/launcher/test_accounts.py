@@ -41,6 +41,30 @@ class LaunchDir(unittest.TestCase):
             A.launch_dir(h.settings, '1')
 
 
+class RunnerRun(unittest.TestCase):
+    """Runner.run passes cwd and its environ to run_proc; CLAUDE_CONFIG_DIR set for an account
+    folder, removed for the default ~/.claude."""
+
+    def test_cwd_and_environ_reach_run_proc(self):
+        home = tempfile.mkdtemp(prefix='kit-runner-')
+        self.addCleanup(shutil.rmtree, home, True)
+        calls = []
+
+        def record(argv, **kw):
+            calls.append((argv, kw))
+            return mock.Mock(returncode=0, stdout=b'ok')
+        environ = {'KEEP': 'x', A.CONFIG_DIR_ENV: 'stale'}
+        runner = A.Runner(home=home, claude='claude', run_proc=record, environ=environ)
+        other = os.path.join(home, 'acct2')
+        self.assertEqual(runner.run(['--cloud', 't'], other, cwd='W'), (0, 'ok'))
+        self.assertEqual(runner.run(['--cloud', 't'], os.path.join(home, '.claude'), cwd='W'), (0, 'ok'))
+        (argv, kw), (_, kw2) = calls
+        self.assertEqual(argv, ['claude', '--cloud', 't'])
+        self.assertEqual((kw['cwd'], kw2['cwd']), ('W', 'W'))
+        self.assertEqual(kw['env'], {'KEEP': 'x', A.CONFIG_DIR_ENV: other})
+        self.assertEqual(kw2['env'], {'KEEP': 'x'})
+
+
 class SignedIn(unittest.TestCase):
     """The login read from .credentials.json, never the file's presence alone."""
     NOW = 2000000000.0

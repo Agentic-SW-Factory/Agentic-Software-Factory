@@ -1,6 +1,7 @@
 """What the launcher touches outside its own files, in one object so tests can fake it: the home
 folder, the environment (process first, then the user's registry values), the process list, the
-clock, opening a window, git check-ignore, a folder's git place, the home worktree (home.py),
+clock, opening a window, git check-ignore, whether HEAD is on origin, a `claude --cloud` start
+(cloud.py), a folder's git place, the home worktree (home.py),
 stopping a process by pid and creation time, and recording a new session's pipe (pipes.py).
 """
 import datetime
@@ -47,6 +48,34 @@ class Host(object):
         except (OSError, subprocess.SubprocessError):
             return None
         return {0: True, 1: False}.get(r.returncode)
+
+    def on_origin(self, folder):
+        """True when `folder`'s HEAD is on some origin/* branch after `git fetch origin`, False when
+        on none, None when git could not say (cloud.py: a cloud session clones from GitHub). Both
+        git calls go through kitlib.git.cmd (its job, no prompt); the fetch takes branches alone
+        (cmd.heads_fetch), never the backlog store's refspec."""
+        from kitlib.git import cmd
+        if cmd.call(cmd.heads_fetch('origin'), folder, timeout=120).rc != 0:
+            return None
+        r = cmd.call(['branch', '-r', '--contains', 'HEAD', '--list', 'origin/*'], folder)
+        if r.rc != 0:
+            return None
+        return any(line.strip() for line in cmd.text(r.out).splitlines())
+
+    def cli_version(self, account_folder, environ):
+        """`--version` of the session CLI under `account_folder`, through accounts.Runner:
+        (rc, text). No CLI on PATH: a LaunchError."""
+        return self.cloud(['--version'], account_folder, None, environ)
+
+    def cloud(self, args, account_folder, cwd, environ):
+        """`claude <args>` (a --cloud start) in `cwd` under `account_folder`, through
+        accounts.Runner: (rc, text). No claude on PATH: a LaunchError."""
+        from kitlib.launcher import accounts
+        from kitlib.launcher.settings import LaunchError
+        runner = accounts.Runner(home=self.home, environ=environ)
+        if not runner.available():
+            raise LaunchError('The session CLI is not on PATH: nothing was started.')
+        return runner.run(args, account_folder, cwd=cwd)
 
     def place(self, folder):
         """kitlib.git.repo.classify(folder): MAIN, LINKED, NONE or UNKNOWN, and the work tree's top."""

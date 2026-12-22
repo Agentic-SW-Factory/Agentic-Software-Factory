@@ -95,6 +95,31 @@ class TopicArgs(unittest.TestCase):
         self.assertIn("-n 'topic-ab'", text)
 
 
+class CloudArgs(unittest.TestCase):
+    """launch.py cloud: --repo-path and --brief are required, --account defaults to auto; run
+    passes them through to cloud.start."""
+
+    def test_each_required_argument_missing_exits_2(self):
+        full = ['cloud', '--repo-path', 'w', '--brief', 'b.md']
+        for drop in ('--repo-path', '--brief'):
+            with self.subTest(drop=drop):
+                i = full.index(drop)
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+                    launch.parser().parse_args(full[:i] + full[i + 2:])
+                self.assertEqual(e.exception.code, 2)
+        a = launch.parser().parse_args(full)
+        self.assertEqual((a.repo_path, a.brief, a.account, a.name, a.force, a.what_if),
+                         ('w', 'b.md', 'auto', None, False, False))
+
+    def test_run_passes_the_arguments_through(self):
+        from unittest import mock
+        a = launch.parser().parse_args(['cloud', '--repo-path', 'w', '--brief', 'b.md', '--account', '2',
+                                        '--name', 'n', '--force', '--what-if'])
+        with mock.patch.object(launch.cloud, 'start', return_value=['ok']) as start:
+            self.assertEqual(launch.run(a, 'settings', 'host'), ['ok'])
+        self.assertEqual(start.call_args.args, ('settings', 'host', 'w', 'b.md', '2', 'n', True, True))
+
+
 class PlainArgs(unittest.TestCase):
     """launch.py plain: --account is required; run passes it and --plan through to start.plain."""
 
