@@ -227,7 +227,7 @@ A Codex topic session is the one Codex session that may use the creative pack's 
 - **Where the mark reaches.** The mark is the environment of the topic shell, so every process it
   starts carries it, a `codex exec` run included: such a run gets the same servers. The guard cannot
   tell it from the session.
-- **Judging the art.** The critic stays the Claude analyst with the creative pack's
+- **Judging the art.** The critic stays the default host's analyst with the creative pack's
   `specialty-art-critique` skill, dispatched by the repository's coordinator. The session looks at
   its own renders with Codex's image viewing (`view_image`; inferred from the tool list, not seen in
   a topic session).
