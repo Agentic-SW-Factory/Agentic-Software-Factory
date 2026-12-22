@@ -15,6 +15,7 @@ Read from skill `coordinator-dispatch`, "The brief".
 - Every creative brief carries the creative brief block: the whole section "The brief block" of
   specialty-tech-art/creative.md in the pm-kit-creative repo.
   Cannot fill FEEL: ask the repo's consultant once, using the agent's options as the question (none running: decide, and note it in status). Only an owner-only question (<kit>/docs/engineering-rulings.md) goes on the hub.
+  STYLE GOAL (the style or use the work is judged against, set before round 1, the owner's own words, unchanged across rounds): take it from the repo's Art direction or style sheet, then the picked concept (new work: the owner's pick sets the style), then words the owner already stated that the consultant's notes hold (it relays, never decides); else ask the owner on the hub, an exception to the sentence above. Never decide or guess it.
 - Anything new with a creative choice starts with concepts: "Concepts first" in
   specialty-tech-art/creative.md in the pm-kit-creative repo; what "the reference" is, that file's
   section "The brief block" defines. Art and UI concepts are the director's dispatches (roster file,
