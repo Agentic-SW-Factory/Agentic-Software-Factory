@@ -62,10 +62,10 @@ it was and is proved with the existing Windows suite.
 
 Each is a manual run on a Linux machine (the reference VM below) until CI covers it:
 
-- The Linux CI leg (slice 17), unproven until the owner's runner exists: there, a pushed tip's
-  `linux` job is green on the baseline, its containment line names the tier, its leftovers step
-  finds none; a throwaway branch with one failing test goes red with `NEW FAILURE:` and never
-  lands.
+- The Linux CI leg (slice 17). Proven green: kit-ci run 51187979593 (main's push) went green on
+  the baseline (20948 tests, 0 failing), its containment line read `containment: strong (S1)`,
+  and its leftovers step printed `leftovers: none`. Still open: a throwaway `kit/` branch with
+  one failing test goes red with `NEW FAILURE:` and never lands.
 - A landing end to end on a throwaway repository.
 - The VM's live /sys run (`tests/lock/test_layout_linux.py` `LiveSys`).
 - A timer fires once on the VM, and a cron entry on a box without user systemd.
