@@ -19,6 +19,7 @@ from kitlib import content
 from kitlib.host import content as hc
 from kitlib.host import registry
 from tests import gitfixture
+from tests import packtree
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(KIT_ROOT, 'tools'))
@@ -112,10 +113,11 @@ class RealContentTest(unittest.TestCase):
 
     def test_the_plugin_loads_the_core_skills_from_content(self):
         """The core plugin names content/skills/, the core skills' folder; a pack's skills are in
-        content/packs/<pack>/skills/, its own plugin's, which the core manifest never names."""
+        content/packs/<pack>/skills/, its own plugin's, which the core manifest never names (and in an
+        external pack's own repository, tests/packtree.py, so a kit checkout loads none)."""
         c = content.load(KIT_ROOT)
         in_pack = {s for p in c.packs for s in p.skills}
-        self.assertTrue(in_pack and {s.name for s in c.skills} - in_pack)
+        self.assertTrue({s.name for s in c.skills} - in_pack)
         with open(os.path.join(KIT_ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
             self.assertEqual(json.load(f)['skills'], ['./content/skills/'])
 
@@ -210,7 +212,7 @@ class ManifestTest(unittest.TestCase):
             self.assertTrue(arg.startswith('${CLAUDE_PLUGIN_ROOT}/'))
             self.assertEqual(os.path.normcase(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))),
                              os.path.normcase(os.path.join(KIT_ROOT, 'mcp', server + '_server.py')))
-            self.assertTrue(os.path.isfile(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))))
+            self.assertTrue(packtree.present(KIT_ROOT, 'mcp/%s_server.py' % server), server)
             self.assertEqual(linux['mcpServers'][server], dict(windows['mcpServers'][server], command='python3'))
         self.assertEqual(dict(linux, mcpServers=None), dict(windows, mcpServers=None))
 

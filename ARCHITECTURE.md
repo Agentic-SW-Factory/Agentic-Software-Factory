@@ -101,7 +101,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
 | `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`, `machinesetup`; `hubjobs` uses `hubsite`, `pmwatch`, `machinesetup` | hub |
-| `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation, the kit's own tools (the `kit` read server). | - | hub, lock, extras, kitmcp |
+| `hubmcp`, `lockmcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, the kit's own tools (the `kit` read server). The creative pack's Blender and ComfyUI servers are in the pack's repository (docs/content.md "Packs"). | - | hub, lock, kitmcp |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.
 
@@ -112,7 +112,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `mcp` | The MCP server entry scripts: hub, lock, Blender, the kit's own servers. | - | hub, lock, extras, kitmcp |
 | `githooks-dir` | The top-level `githooks/` folder: the pre-push and pre-commit hooks. | - | content |
 | `hosts` | `hosts/<name>/`: one adapter and one shell per AI host. | - | host |
-| `opt-agenttemp`, `opt-bridge`, `opt-comfy`, `opt-loadnode`, `opt-procwatch`, `opt-usage` | The `optional/<name>` programs, installed on demand; the core never imports one. | - | extras |
+| `opt-agenttemp`, `opt-bridge`, `opt-loadnode`, `opt-procwatch`, `opt-usage` | The `optional/<name>` programs, installed on demand; the core never imports one (`optional/comfy` is the creative pack's). | - | extras |
 
 `reserve_ui.pyw` is an entry point too; the map holds it in `(root)`. The complete lists: `python <kit>/tools/codemap.py` and `python <kit>/tools/doc_index.py --tools`.
 
@@ -184,7 +184,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ### Content
 
-`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` and each `content/packs/<pack>/skills/` itself (Claude's pack folders through each pack's plugin, where the export places them), so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none. `content/packs.json` names the packs and their MCP servers, and `content/packs/<pack>/skills/` holds each pack's skills; a repository can turn a pack off in `.kit.json` (`packs`): on Claude each ships as a plugin of its own beside the core, and no core skill or kit code depends on one (docs/content.md "Packs").
+`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` and each `content/packs/<pack>/skills/` itself (Claude's pack folders through each pack's plugin, where the export places them), so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none. `content/packs.json` names the packs and their MCP servers, and `content/packs/<pack>/skills/` holds each pack's skills, in the pack's own repository, which the plugin export lays over the kit; a repository can turn a pack off in `.kit.json` (`packs`): on Claude each ships as a plugin of its own beside the core, and no core skill or kit code depends on one (docs/content.md "Packs").
 
 ## Packaging
 
@@ -257,5 +257,5 @@ None open.
 | `docs/modules/staging-design.md` | `staging` |
 | `docs/modules/guard-design.md` | `guard`, `hookrun`, `agentview` |
 | `docs/modules/install-design.md` | `pluginsource`, `allowrules`, `machinesetup`, `stackskill`, `kitcmd`, `pmdata/init.py`, `installer/`, `templates/` |
-| `docs/modules/extras-design.md` | `blendermcp`, `comfymcp`, `optional/` |
+| `docs/modules/extras-design.md` | `optional/` |
 | `docs/modules/kitmcp-design.md` | `kitmcp` |

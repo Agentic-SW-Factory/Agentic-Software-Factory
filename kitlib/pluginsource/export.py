@@ -51,9 +51,9 @@ _PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-
 # A server argument from a plugin's root: a host's plugin-root variable (${<HOST>_PLUGIN_ROOT}, or
 # ${PLUGIN_ROOT}), which the host replaces with that root, then a /.
 PLUGIN_ROOT_ARG = re.compile(r'^\$\{(?:[A-Z][A-Z0-9_]*_)?PLUGIN_ROOT\}/')
-# Under a pack plugin's root, hosts/<host>/shell/packs/: the kit renders it, so a pack laid over the
-# kit never writes there (pack_paths).
-_PACK_ROOT_DIR = re.compile(r'^hosts/[a-z][a-z0-9-]*/shell/packs/')
+# The files that name MCP servers and skills folders (each host's own manifest and servers file):
+# an export that leaves a pack out drops its entries from them (_without_packs).
+_SERVERS_FILE = re.compile(r'(^|/)(mcp(\.[a-z0-9]+)?|plugin)\.json$')
 LEFT_OUT = 'tests'                   # the top-level folder export leaves out
 _VERSION = re.compile(rb'("version"\s*:\s*")([^"\\]*)(")')
 _BOM = b'\xef\xbb\xbf'
@@ -332,8 +332,7 @@ def pack_paths(pack, oids, data):
         face = kcontent.parse_interface(face, kcontent.host_names(blob(kcontent.HOSTS_REL)), rel)
     except kcontent.ContentError as e:
         raise plugin_layout.RefreshError(str(e))
-    paths = [p for p in kcontent.interface_paths(face) if not _PACK_ROOT_DIR.match(p)]
-    return tuple(paths) + (kcontent.PACK_SKILLS_REL % pack + '/',)
+    return kcontent.pack_own_paths(face, pack)
 
 
 def _overlay(entries, skipped, data, oids, packs):
@@ -346,7 +345,7 @@ def _overlay(entries, skipped, data, oids, packs):
         checkout, sha = packs[name]
         on = pack_paths(name, oids, data)
         mine = [e for e in _tree(checkout, sha) if e[3].split('/')[0] != LEFT_OUT]
-        under = [e[3] for e in mine if _PACK_ROOT_DIR.match(e[3])]
+        under = [e[3] for e in mine if kcontent.PACK_ROOT_DIR.match(e[3])]
         if under:
             raise plugin_layout.RefreshError('pack %s at %s holds %s, under a pack plugin root the kit renders'
                                              % (name, sha[:12], under[0]))
@@ -372,6 +371,30 @@ def _left_out(oids, roots):
     whose pack lives in its own repository, with no pack laid over, names no pack plugin."""
     return {pack: root for pack, root in roots.items()
             if not any(p.startswith(kcontent.PACK_SKILLS_REL % pack + '/') for p in oids)}
+
+
+def _without_packs(body, packs):
+    """The bytes of JSON file `body` less the entries of `packs` ([Pack]): the `mcpServers` object's
+    servers they hold (Pack.mcp) and the `skills` list's folder of each (PACK_SKILLS_REL). `body`
+    itself when it names none of them (or is no such JSON), so a file that holds nothing of them,
+    such as the hooks plugin's fixed-bytes manifest, is never rewritten."""
+    try:
+        doc = json.loads(body.decode('utf-8-sig'))
+    except ValueError:
+        return body
+    if not isinstance(doc, dict):
+        return body
+    servers = doc.get('mcpServers')
+    folders = {'./%s/' % (kcontent.PACK_SKILLS_REL % p.name) for p in packs}
+    drop = {m for p in packs for m in p.mcp}
+    hit = False
+    if isinstance(servers, dict) and drop & set(servers):
+        doc['mcpServers'] = {k: v for k, v in servers.items() if k not in drop}
+        hit = True
+    if isinstance(doc.get('skills'), list) and folders & set(doc['skills']):
+        doc['skills'] = [s for s in doc['skills'] if s not in folders]
+        hit = True
+    return (json.dumps(doc, indent=2) + '\n').encode('utf-8') if hit else body
 
 
 def platform_manifests(paths, platform):
@@ -433,6 +456,7 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
     oids = {e[3]: e[2] for e in blobs}
     roots = pack_roots(oids)
     gone = _left_out(oids, roots)
+    dropped = [pk for pk in tree_packs(oids, data) if pk.name in gone]   # for _without_packs
     if gone:
         blobs = [e for e in blobs if not any(e[3].startswith(r + '/') for r in gone.values())]
         oids = {e[3]: e[2] for e in blobs}
@@ -452,6 +476,8 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
         if got is None:
             raise plugin_layout.RefreshError('git has no blob %s for %s' % (oid[:12], path))
         body = got[1]
+        if dropped and _SERVERS_FILE.search(path):
+            body = _without_packs(body, dropped)
         if path in stamped:
             body = stamp(body, version, path)
         full = os.path.join(tmp, *path.split('/'))

@@ -66,8 +66,6 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | hookrun | guard | `guard` | `kitlib/hookrun` | The one hook runner behind `boot/hook.py`, and the kit header every session and subagent is given |
 | agentstart | apps | `pmwatch`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
 | autotasks | apps | - | `kitlib/autotasks` | The automatic tasks the hub schedules |
-| blendermcp | apps | - | `kitlib/blendermcp` | The MCP servers |
-| comfymcp | apps | - | `kitlib/comfymcp` | The MCP servers |
 | coordinatorstart | apps | `pmwatch`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
 | hoststart | apps | `pmwatch`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
 | hubbacklog | apps | - | `kitlib/hubbacklog` | The Action Hub server |
@@ -89,7 +87,6 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | mcp | entry | - | `mcp` | The MCP server entry scripts |
 | opt-agenttemp | entry | - | `optional/agenttemp` | The `optional/<name>` programs, installed on demand; the core never imports one |
 | opt-bridge | entry | - | `optional/bridge` | The `optional/<name>` programs, installed on demand; the core never imports one |
-| opt-comfy | entry | - | `optional/comfy` | The `optional/<name>` programs, installed on demand; the core never imports one |
 | opt-loadnode | entry | - | `optional/loadnode` | The `optional/<name>` programs, installed on demand; the core never imports one |
 | opt-procwatch | entry | - | `optional/procwatch` | The `optional/<name>` programs, installed on demand; the core never imports one |
 | opt-usage | entry | - | `optional/usage` | The `optional/<name>` programs, installed on demand; the core never imports one |
@@ -140,16 +137,9 @@ None: no module is open to every other.
 | backlog | machinepaths | build | work uses services |
 | backlog | pluginsource | build | work uses services |
 | backlog | proc | build | work uses base |
-| blendermcp | git | build | apps uses facts |
-| blendermcp | lock | build | apps uses services |
-| blendermcp | mcpwire | build | apps uses base |
-| blendermcp | platform | build | apps uses base |
-| blendermcp | proc | build | apps uses base |
 | boot | hookrun | build | entry uses guard |
 | ci | platform | build | services uses base |
 | ci | tooldeps | build | same layer (services): ci's row names tooldeps |
-| comfymcp | mcpwire | build | apps uses base |
-| comfymcp | proc | build | apps uses base |
 | commit | attribution | build | work uses facts |
 | commit | backlog | build | same layer (work): commit's row names backlog |
 | commit | config | build | work uses facts |
@@ -269,8 +259,6 @@ None: no module is open to every other.
 | hosts | agentstart | build | entry uses apps |
 | hosts | attribution | build | entry uses facts |
 | hosts | backlog | build | entry uses work |
-| hosts | blendermcp | build | entry uses apps |
-| hosts | comfymcp | build | entry uses apps |
 | hosts | config | build | entry uses facts |
 | hosts | content | build | entry uses facts |
 | hosts | coordinatorstart | build | entry uses apps |
@@ -470,8 +458,6 @@ None: no module is open to every other.
 | maintlint | modulemap | build | apps uses services |
 | maintlint | records | build | apps uses services |
 | maintlint | worktree | build | apps uses work |
-| mcp | blendermcp | build | entry uses apps |
-| mcp | comfymcp | build | entry uses apps |
 | mcp | host | build | entry uses facts |
 | mcp | hubmcp | build | entry uses apps |
 | mcp | kitmcp | build | entry uses apps |
@@ -491,11 +477,6 @@ None: no module is open to every other.
 | opt-bridge | kitlib-root | build | entry uses base |
 | opt-bridge | platform | build | entry uses base |
 | opt-bridge | proc | build | entry uses base |
-| opt-comfy | config | build | entry uses facts |
-| opt-comfy | fs | build | entry uses base |
-| opt-comfy | kitlib-root | build | entry uses base |
-| opt-comfy | platform | build | entry uses base |
-| opt-comfy | proc | build | entry uses base |
 | opt-loadnode | kitlib-root | build | entry uses base |
 | opt-loadnode | loadnode | build | entry uses work |
 | opt-loadnode | lock | build | entry uses services |

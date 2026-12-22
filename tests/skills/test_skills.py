@@ -3,12 +3,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import packtree
 from tests.shipped import ROOT, frontmatter, violations
 
 SKILLS = ROOT / "content" / "skills"      # every host ships these (docs/content.md)
-# the creative pack's skills: shipped as the pack (docs/content.md "Packs"), the same rules
+# the creative pack's skills: shipped as the pack (docs/content.md "Packs"), the same rules. They are in
+# the pack's own repository: the kit's tree has none, and the pack's run_tests.py runs this module over
+# the kit with the pack laid over it, where the PACKED expectations apply.
 PACK_SKILLS = ROOT / "content" / "packs" / "creative" / "skills"
 PACKED = {"specialty-3d-assets", "specialty-art-critique", "specialty-rigging", "specialty-sound", "specialty-tech-art"}
+HERE = PACKED if PACK_SKILLS.is_dir() else set()     # the pack skills this tree holds
 GODOT_SKILL = ROOT / "templates" / "stacks" / "godot" / ".claude" / "skills"
 EXPECTED = {"backlog-ops", "backlog-pricing", "branch-review", "branch-sync", "builder", "coordinator-dispatch",
             "flaky-test-triage", "hub-ops", "ledger-ops", "land-branch", "machine-lock-run", "mutation-testing", "session-handoff",
@@ -33,6 +37,7 @@ EXTRA_FILES = {"coordinator-dispatch": ["roster.md", "creative.md", "upkeep.md"]
 # one repo's own: never shipped in the plugin (docs/shipping.md, "Stays repo-local")
 REPO_LOCAL = {"worktree-start"}
 REPO_LOCAL_SUFFIX = "-train-eval"     # the training-and-evaluation workflow skill
+IN_TREE = EXPECTED - (PACKED - HERE)  # the expected skills this tree holds
 
 
 def skill_dir(name):
@@ -91,18 +96,19 @@ def _shipped_text_files():
 class SkillFilesTest(unittest.TestCase):
     def test_set_is_complete(self):
         self.assertEqual({p.name for p in SKILLS.iterdir() if p.is_dir()}, EXPECTED - PACKED)
-        self.assertEqual({p.name for p in PACK_SKILLS.iterdir() if p.is_dir()}, PACKED)
+        if HERE:
+            self.assertEqual({p.name for p in PACK_SKILLS.iterdir() if p.is_dir()}, PACKED)
         self.assertFalse(EXPECTED & REPO_LOCAL)
         self.assertFalse([n for n in EXPECTED if n.endswith(REPO_LOCAL_SUFFIX)])
 
     def test_each_skill_is_one_skill_md_plus_listed_references(self):
-        for name in EXPECTED:
+        for name in IN_TREE:
             self.assertEqual(sorted(p.name for p in skill_dir(name).iterdir()),
                              sorted(["SKILL.md"] + EXTRA_FILES.get(name, [])), name)
 
     def test_frontmatter_parses(self):
-        files = [skill_dir(n) / "SKILL.md" for n in EXPECTED] + list(GODOT_SKILL.glob("*/SKILL.md"))
-        self.assertEqual(len(files), len(EXPECTED) + 1)
+        files = [skill_dir(n) / "SKILL.md" for n in IN_TREE] + list(GODOT_SKILL.glob("*/SKILL.md"))
+        self.assertEqual(len(files), len(IN_TREE) + 1)
         for p in files:
             fm = frontmatter(p.read_text(encoding="utf-8"))
             self.assertIsNotNone(fm, p)
@@ -117,13 +123,14 @@ class SkillFilesTest(unittest.TestCase):
     def test_kit_tools_named_exist(self):
         """Kit-only paths are written `<kit>/<path>` in a skill and in an agent
         file, and exist in the kit; a repo-relative path is one a repository supplies itself
-        (REPO_FILES)."""
+        (REPO_FILES). A path on an external pack's own paths (tests/packtree.py) is in the export,
+        which lays the pack over the kit, so it counts as present."""
         for p in _shipped_text_files():
             text = _shipped_text(p)
             for rel in PLUGIN_RX.findall(text):
                 self.assertTrue((ROOT / rel).exists(), f"{p.name} names ${{CLAUDE_PLUGIN_ROOT}}/{rel}")
             for rel in KIT_RX.findall(text):
-                self.assertTrue((ROOT / rel).exists(), f"{p.parent.name}/{p.name} names <kit>/{rel}")
+                self.assertTrue(packtree.present(str(ROOT), rel), f"{p.parent.name}/{p.name} names <kit>/{rel}")
             for rel in REPO_RX.findall(text):
                 if GODOT_SKILL in p.parents:     # a repo-local template, not loaded as a plugin: no root variable
                     self.assertTrue(rel in REPO_FILES or (ROOT / rel).exists(), f"{p.parent.name} names {rel}")
@@ -159,6 +166,8 @@ class SkillFilesTest(unittest.TestCase):
         (docs/content.md "Specialty skills")."""
         self.assertEqual({n for n in EXPECTED if n.startswith("specialty-")}, set(SPECIALTY_MIN))
         for name, minimum in SPECIALTY_MIN.items():
+            if name not in IN_TREE:
+                continue
             text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             body = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", text, flags=re.S)
             first = next(ln for ln in body.splitlines() if ln.strip() and not ln.startswith("#"))
@@ -170,12 +179,12 @@ class SkillFilesTest(unittest.TestCase):
 
     def test_specialty_skill_points_at_each_companion(self):
         for name, extras in EXTRA_FILES.items():
-            if not name.startswith("specialty-"):
+            if not name.startswith("specialty-") or name not in IN_TREE:
                 continue
             text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             for extra in extras:
                 self.assertIn(f"`{extra}`", text, f"{name}/SKILL.md never names its {extra}")
-        for name in CREATIVE:
+        for name in set(CREATIVE) & IN_TREE:
             text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn(f"`../{CREATIVE_HOME}/creative.md`" if name != CREATIVE_HOME else "`creative.md`", text, name)
             self.assertTrue((skill_dir(CREATIVE_HOME) / "creative.md").is_file())

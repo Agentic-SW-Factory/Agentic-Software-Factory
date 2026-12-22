@@ -45,8 +45,6 @@ BOOT_HOOK = (STARTS_NOTHING + 'the one hook entry of every host. Its fast path (
 BOOT_KITBOOT = (STARTS_NOTHING + 'the check every host entry runs before it imports kitlib: it '
                 'finds and validates the kit folder and puts it on sys.path, so it must not '
                 'import kitlib itself (tests/host/conformance.py holds that order)')
-COMFY = ('a standalone optional tool for the owner\'s local ComfyUI and Blender, standard library '
-         'only and run from a console; it imports nothing of the kit (it works copied out of it)')
 USAGE = (STARTS_NOTHING + 'a standalone usage reader, run from the kit, or from a copy '
          'of the folder where no kit is on sys.path; its only kit use is _usage.home(), '
          'which imports kitlib.config.user when the kit is there')
@@ -67,16 +65,6 @@ ENTRY_EXEMPT = {
     'hosts/codex/shell/hooks-plugin/pm_kit_hook.py': CODEX_HOOK_STUB,
     'boot/kitboot.py': BOOT_KITBOOT,
     'kitlib/tooldeps/pool_worker.py': POOL_WORKER,
-    'optional/comfy/compare_sheet.py': STARTS_NOTHING + COMFY,
-    'optional/comfy/render_glb.py': ('a standalone optional tool for the owner\'s Blender, standard '
-                                     'library only. It mostly runs inside Blender\'s own Python, '
-                                     'where no kit is on sys.path, so it imports no kitlib itself; '
-                                     'run by plain python it gets kitlib only through its sibling '
-                                     'blender_run.py, which imports it when not inside Blender. '
-                                     'Its one start, subprocess.call of the machine lock tool to '
-                                     'run itself again under the lock, hands on its own console, '
-                                     'so the child shows no window of its own (test_spawn_sites '
-                                     'EXEMPT, STANDALONE)'),
     'optional/procwatch/procwatch.py': PROCWATCH,
     'optional/usage/agent_costs.py': USAGE,
     'optional/usage/api_cost.py': USAGE,
@@ -301,8 +289,7 @@ class EntryPoints(unittest.TestCase):
                     'optional/agenttemp/agent_temp_sweep.py', 'optional/procwatch/procwatch.py',
                     'optional/usage/usage_watch.py', 'optional/bridge/mcp_frontend.py',
                     'optional/bridge/hosts/claude/hook.py', 'kitlib/tooldeps/pool_worker.py',
-                    'optional/bridge/hosts/codex/delivery_worker.py', 'optional/comfy/render_glb.py',
-                    'tools/worktree_remove.py'):
+                    'optional/bridge/hosts/codex/delivery_worker.py', 'tools/worktree_remove.py'):
             self.assertIn(rel, self.entries)
         self.assertNotIn('githooks/pre-commit', self.entries)
         self.assertFalse([rel for rel in self.entries if rel.startswith(('templates/', 'tests/'))

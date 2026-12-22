@@ -8,6 +8,8 @@ from pathlib import Path
 
 from kitlib import config
 from kitlib import content as kcontent
+from kitlib.machinepaths import tree_files
+from tests import packtree
 from tests.shipped import ROOT, violations
 
 TEMPLATES = ROOT / "templates"
@@ -61,6 +63,7 @@ class ProfileTemplatesTest(unittest.TestCase):
     AGENT = ["Branches and worktrees", "Build and test", "Known flakes", "Test runner", "Landing",
              "Shared resources that must be serialised", "Risk map", "Moves and renames", "Records",
              "Art", "Audio"]
+    CREATIVE = {"Art", "Audio"}  # named only by the creative pack's skills
     COORDINATOR = ["Plan and instructions", "Risk map, for review depth", "Agent types used here",
                    "Owner"]
 
@@ -81,7 +84,11 @@ class ProfileTemplatesTest(unittest.TestCase):
         for rel, _pack in kcontent.skill_folders(str(ROOT)):
             files += list((ROOT / rel).glob("specialty-*/SKILL.md"))
         agents = "".join(p.read_text(encoding="utf-8") for p in files)
+        # an external creative pack's skills are in its own repository (tests/packtree.py), not here
+        external = packtree.external(tree_files(str(ROOT)), lambda rel: (ROOT / rel).read_bytes())
         for h in self.AGENT:
+            if "creative" in external and h in self.CREATIVE:
+                continue
             if h == "Risk map":  # read by the dispatch brief (`doc_index --find risk`), not named in the agents
                 continue
             # the agents write "Shared resources" for the longer heading

@@ -62,8 +62,6 @@ SKIP_DIRS = ('tests', '.claude')        # folders of the kit's own files that ar
 HELPER = 'the helper itself: it adds kitlib.proc.job.no_window_flags to the keywords it hands on'
 OWN_GATE_TOOL = ('a template for another repository\'s own gate tool, copied there: it cannot import '
                  'kitlib, and it runs under that repository\'s gate, whose console it inherits')
-STANDALONE = ('a standalone optional tool that imports nothing of the kit: it starts itself again '
-              'under the machine lock tool and hands its own console and output on')
 
 EXEMPT = {
     ('kitlib/proc/spawn.py', 'run', 'subprocess.run'): (1, HELPER),
@@ -84,8 +82,6 @@ EXEMPT = {
     ('kitlib/redfirst/run.py', 'cleanup_in_child', 'subprocess.Popen'): (
         1, 'its keywords are OWN_CONSOLE, which is creationflags=CREATE_NO_WINDOW on Windows: the '
            'child gets a console of its own on purpose, so a Ctrl+C here does not reach it'),
-    ('optional/comfy/comfy_gen.py', 'machine_lock_rerun', 'subprocess.call'): (1, STANDALONE),
-    ('optional/comfy/render_glb.py', 'machine_lock_rerun', 'subprocess.call'): (1, STANDALONE),
     ('templates/stacks/dotnet/tools/dotnet_each.py', 'dotnet_each', 'ref subprocess.run'): (
         1, OWN_GATE_TOOL),
     ('templates/stacks/python/tools/js_tests.py', 'run_js_tests', 'ref subprocess.run'): (

@@ -272,7 +272,6 @@ class AgentFilesTest(unittest.TestCase):
         root = AGENTS.parents[3]
         skills = [d.name for rel, _pack in kcontent.skill_folders(str(root))
                   for d in (root / rel).iterdir() if d.is_dir()]
-        self.assertIn("specialty-sound", skills)    # a pack's folder is read too
         for p in AGENTS.glob("*.md"):
             text = p.read_text(encoding="utf-8")
             tools = frontmatter(text).get("tools")

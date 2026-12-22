@@ -313,15 +313,12 @@ class SkillsTests(Tmp):
         dirs = servesources.skills_dirs()
         self.assertEqual(dirs, tuple((os.path.join(root, *rel.split('/')), rel)
                                      for rel, _pack in content.skill_folders(root)))
-        self.assertEqual(dirs[:2], ((os.path.join(root, 'content', 'skills'), 'content/skills'),
-                                    (os.path.join(root, 'content', 'packs', 'creative', 'skills'),
-                                     'content/packs/creative/skills')))
+        self.assertEqual(dirs, ((os.path.join(root, 'content', 'skills'), 'content/skills'),))
         got = derived.skills(dirs)
         self.assertTrue(got['available'], got)
         by = {s['name']: s for s in got['skills']}
         self.assertEqual(sorted(by['builder']), ['description', 'name', 'source'])
         self.assertTrue(by['builder']['description'])
-        self.assertEqual(by['specialty-sound']['source'], 'content/packs/creative/skills/specialty-sound/SKILL.md')
         one = derived.skill(dirs, 'builder')
         self.assertTrue(one['body'].startswith('# Builder'))
         self.assertNotIn('name: builder', one['body'])
