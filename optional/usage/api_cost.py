@@ -19,7 +19,7 @@ import _usage as U  # noqa: E402
 
 # USD per MTok (input, output, cache read): the Claude API list prices in the claude-api skill's
 # model table and shared/models.md, copied 2026-10-06. Cache reads are the skill's stated rates:
-# 0.025x input on Fable 5.1, 0.05x on Opus 5.5 and 0.1x on every other model (its
+# 0.025x input on Fable 5.1, 0.05x on Opus 5.5 and 5.6 and 0.1x on every other model (its
 # shared/model-migration.md), Haiku 5.5 included: its 0.01 is 0.1x its 0.10 input.
 # Opus 4.5 and Sonnet 4.5 are listed there as active without prices; their rows are Anthropic's
 # published list prices for them. A model id is priced by the longest key it starts with, followed
@@ -28,6 +28,7 @@ import _usage as U  # noqa: E402
 RATES = {
     "claude-fable-5-1": (10.0, 50.0, 0.25),
     "claude-fable-5": (10.0, 50.0, 1.00),
+    "claude-opus-5-6": (4.0, 20.0, 0.20),
     "claude-opus-5-5": (4.0, 20.0, 0.20),
     "claude-opus-5": (5.0, 25.0, 0.50),
     "claude-opus-4-8": (5.0, 25.0, 0.50),

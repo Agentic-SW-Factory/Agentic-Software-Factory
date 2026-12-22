@@ -104,7 +104,7 @@ class Rates(unittest.TestCase):
                 self.assertEqual(AP.rates(model), want)
 
     def test_a_model_the_table_does_not_name_has_no_price(self):
-        for model in ("mystery", "claude-opus-5-6", "claude-opus-4-1", "claude-haiku-5", None):
+        for model in ("mystery", "claude-opus-5-7", "claude-opus-4-1", "claude-haiku-5", None):
             with self.subTest(model):
                 self.assertIsNone(AP.rates(model))
                 self.assertIsNone(AP.turn_usd(model, {"input_tokens": 10}))
@@ -121,6 +121,11 @@ class Rates(unittest.TestCase):
         for unsplit in (AP.WRITE_5M, AP.WRITE_1H):
             self.assertAlmostEqual(AP.turn_usd("claude-opus-5", u, unsplit), (0.4 * 1.25 + 0.6 * 2.0) * 5)
         self.assertAlmostEqual(AP.turn_usd("claude-opus-5-5", {"cache_read_input_tokens": 1_000_000}), 0.20)
+
+    def test_an_opus_5_6_usage_line_is_priced_at_its_own_rates(self):
+        u = {"input_tokens": 1_000_000, "cache_read_input_tokens": 1_000_000, "output_tokens": 1_000_000}
+        self.assertEqual(AP.rates("claude-opus-5-6"), (4.0, 20.0, 0.20))
+        self.assertAlmostEqual(AP.turn_usd("claude-opus-5-6", u), 4.0 + 0.20 + 20.0)
 
 
 if __name__ == "__main__":
