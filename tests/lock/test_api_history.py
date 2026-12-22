@@ -3,6 +3,7 @@ schedule window draws past runs from them; api.stats only aggregates)."""
 import datetime
 import os
 import unittest
+from unittest import mock
 
 from tests.lock.helpers import StoreCase, agent, claude_of
 
@@ -84,8 +85,11 @@ class History(StoreCase):
     def test_a_history_line_names_who_started_and_who_stopped_the_run(self):
         from kitlib.lock import run as rm
         from kitlib.lock import run_end
-        r = rm.Run(self.store, self.layout(), "kit", "g", "engine-test", "n", ["x"], "running",
-                   env={"CLAUDE_CODE_SESSION_ID": "sess-start"})
+        # The session variable sits on the real tree, which has no agent host under the daily run
+        # or Linux CI: who may book is tests/lock/test_caller_tree.py's (OrphanRefusal).
+        with mock.patch.object(rm, "orphan_refusal", lambda *a: None):
+            r = rm.Run(self.store, self.layout(), "kit", "g", "engine-test", "n", ["x"], "running",
+                       env={"CLAUDE_CODE_SESSION_ID": "sess-start"})
         r.save(held_since=iso(utc_now()))
         self.assertTrue(run_end.request_stop(self.store, r.id, "agent-b", "sess-stop"))
         self.store.history_append(r.finish(0, "stopped"))

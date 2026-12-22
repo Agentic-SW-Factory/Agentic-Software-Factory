@@ -39,9 +39,10 @@ from kitlib.lock import kinds as kinds_mod
 from kitlib.lock import layout as lay
 from kitlib.lock import queue as qm
 from kitlib.lock import notice
-from kitlib.lock.store import (EXIT_HOLD, EXIT_REQUIRE, EXIT_USAGE, LockError, Store, booking_hosts,
-                               caller, iso, new_id, parse_iso, read_record, remove, session_host,
-                               session_of, tree_role, utc_now, write_json)
+from kitlib.lock.store import (DETACHED_ENV, EXIT_HOLD, EXIT_REQUIRE, EXIT_USAGE, LockError, Store,
+                               booking_hosts, caller, host_images, iso, new_id, parse_iso,
+                               read_record, remove, session_host, session_of, tree_role, utc_now,
+                               write_json)
 from kitlib.platform.linux import process as procfs
 from kitlib.proc import bash, process
 from kitlib.proc.spawn import SCHEDULED_ENV
@@ -163,6 +164,38 @@ def bg_ancestor(env, store=None):
     return theirs is not None and theirs != ns
 
 
+def own_walk():
+    """[[pid, ctime]] of this process's ancestors, by the walk store.caller makes (past an exited
+    hop by the parent its handle records). Raises when the tree cannot be read; [] is a tree read
+    whose first parent is already gone."""
+    return [[int(p), int(c)] for p, c in process.ancestry(
+        os.getpid(), process.own_ctime(), through_exited=True)[0]]
+
+
+def orphan_refusal(detached, env):
+    """The refusal of a booking that no agent host could ever own, else None: env names an agent
+    session (session_of), yet no agent host image is among this process's ancestors (own_walk,
+    host_images): its shell exited under it (a trailing &) or a daemon outlived it, so its own
+    session could never stop the run (store.owns) and the stale-run reap never end it. Not checked:
+    a detached run (its tree is WMI's; it adds its launcher's), a process the kit's detached start
+    marked (DETACHED_ENV), one inside a held run's job (a well-formed NEST_ENV: a Linux W1 job sees
+    no ancestor past its own pid 1), and a tree or listing that cannot be read. The variable is
+    only ever read to refuse; setting or dropping it gives today's booking, never more."""
+    session = session_of(env)
+    if (not session or detached or env.get(DETACHED_ENV)
+            or NEST_RE.match(env.get(NEST_ENV) or "")):
+        return None
+    try:
+        if host_images(own_walk()):
+            return None
+    except Exception:
+        return None
+    return ("require-lock: no agent host found among this process's ancestors, though its "
+            "environment names agent session %s: its session could never stop this run, and the "
+            "stale-run reap never end it; the command was not run. Instead: book from a shell "
+            "that stays open (the host's own background mode, no trailing &)" % session)
+
+
 def run_ancestors(detached, env):
     """[[pid, ctime]] of the processes this run was started under (stop's and the API's
     ownership check, store.owns). The walk is the one store.caller makes: it climbs past an
@@ -170,8 +203,7 @@ def run_ancestors(detached, env):
     handle records, so the agent host caller() names at stop is among them. [] when the tree
     cannot be read. A detached wrapper's parents are WMI's, so it adds its launcher's."""
     try:
-        out = {(int(p), int(c)) for p, c in process.ancestry(
-            os.getpid(), process.own_ctime(), through_exited=True)[0]}
+        out = {(p, c) for p, c in own_walk()}
     except Exception:
         out = set()
     if detached:
@@ -268,6 +300,9 @@ class Run:
     def __init__(self, store, L, repo, slug, kind, note, cmd, state, rid=None, detached=False,
                  env=None):
         env = os.environ if env is None else env
+        why = orphan_refusal(detached, env)
+        if why:
+            raise LockError(EXIT_REQUIRE, why)
         self.store = store
         ancestors = run_ancestors(detached, env)
         role = run_role(detached, env)
