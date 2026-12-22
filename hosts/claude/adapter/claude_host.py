@@ -239,6 +239,7 @@ LOGIN = "claude auth login"
 # kitlib.launcher.cloud's start (docs/launcher.md "Cloud"): with feature-flag fetching off (v2.1.319
 # or later), `claude --cloud` cannot bundle and upload the local repository; it only clones from GitHub.
 CLOUD_ENV = {"CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1"}
+CLOUD_MIN_VERSION = (2, 1, 319)     # an older CLI ignores CLOUD_ENV: a cloud start refuses it
 # the file of an account's folder trust (trusted_of): in the config folder, and for ~/.claude in the home
 TRUST_FILE = ".claude.json"
 

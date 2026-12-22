@@ -8,6 +8,7 @@ from kitlib.launcher import cloud
 from kitlib.launcher.settings import LaunchError
 from tests.gitfixture import TempRepo
 from tests.launcher.fakes import FakeHost, Home
+from tests.realgit import real_git
 
 BRIEF = 'Build the world graph and commit it.\n'
 
@@ -42,7 +43,11 @@ class CloudCase(unittest.TestCase):
 
 class Starts(CloudCase):
     def test_the_cloud_call_carries_the_branch_sha_brief_folder_and_no_upload(self):
-        out = self.start()
+        from unittest import mock
+        marks = {'PM_KIT_ROLE': 'coordinator', 'CLAUDE_CODE_ENTRYPOINT': 'cli',
+                 'CLAUDE_CODE_DISABLE_FEATURE_FLAGS': '0'}
+        with mock.patch.dict(os.environ, marks):
+            out = self.start()
         (args, folder, cwd, env), = self.host.clouds
         self.assertEqual(args[0], '--cloud')
         self.assertEqual(args[2:], ['-n', 'repo-cloud-graph'])
@@ -54,16 +59,22 @@ class Starts(CloudCase):
         self.assertEqual(folder, self.h.accounts['1'][0])
         self.assertEqual(env.get('CLAUDE_CODE_DISABLE_FEATURE_FLAGS'), '1')
         self.assertNotIn('PM_KIT_ROLE', env)
+        self.assertNotIn('CLAUDE_CODE_ENTRYPOINT', env)
         self.assertEqual(self.host.fetched, [self.wt])
+        self.assertEqual(self.host.versions, [folder])
         self.assertTrue(any('Started the cloud session repo-cloud-graph' in line for line in out))
 
     def test_a_noreply_address_and_a_git_remote_url_are_allowed(self):
         self.start('Push to git@github.com:example/repo.git; trailer <noreply@anthropic.com>.\n')
         self.assertEqual(len(self.host.clouds), 1)
 
+    def test_a_url_with_home_or_users_in_its_path_is_allowed(self):
+        self.start('See https://example.com/home/ and http://example.com/Users/x for the API.\n')
+        self.assertEqual(len(self.host.clouds), 1)
+
     def test_what_if_fetches_and_starts_nothing(self):
         out = self.start(plan=True)
-        self.assertEqual((self.host.clouds, self.host.fetched), ([], []))
+        self.assertEqual((self.host.clouds, self.host.fetched, self.host.versions), ([], [], []))
         self.assertTrue(any('CLAUDE_CODE_DISABLE_FEATURE_FLAGS=1' in line for line in out))
         self.assertTrue(any('-n repo-cloud-graph' in line for line in out))
 
@@ -71,6 +82,13 @@ class Starts(CloudCase):
         self.host.cloud_result = (None, 'claude ran past 300 s')
         out = self.start()
         self.assertIn('may have started', out[-1])
+
+    def test_a_cli_that_could_not_run_is_refused_not_maybe_started(self):
+        self.host.cloud_result = (None, 'cannot run claude: [WinError 206] The filename or extension is too long')
+        with self.assertRaises(LaunchError) as e:
+            self.start()
+        self.assertIn('did not run', str(e.exception))
+        self.assertIn('Nothing was started', str(e.exception))
 
 
 class Refusals(CloudCase):
@@ -93,9 +111,22 @@ class Refusals(CloudCase):
                 self.refused('Read %s first.\n' % path, says='a local path')
 
     def test_a_home_path_is_refused(self):
-        for path in ('~/notes.md', 'a file under /home/', 'a file under /Users/', '%USERPROFILE%', '$HOME'):
+        for path in ('~/notes.md', 'a file under /home/', 'a file under /Users/', '%USERPROFILE%', '$HOME',
+                     '${HOME}', '$' + 'env:USERPROFILE',   # brief text on any platform, not shell output
+                     '%APPDATA%', '%LOCALAPPDATA%'):
             with self.subTest(path=path):
                 self.refused('Read %s first.\n' % path, says='a local path')
+
+    def test_an_msys_drive_path_and_a_share_are_refused(self):
+        for path in ('/z/x', '//server/share'):
+            with self.subTest(path=path):
+                self.refused('Read %s first.\n' % path, says='a local path')
+
+    def test_an_old_cli_or_an_unread_version_is_refused(self):
+        for result in ((0, '2.1.318 (Claude Code)\n'), (0, 'no version here'), (1, 'error'), (None, 'cannot run')):
+            with self.subTest(result=result):
+                self.host.version_result = result
+                self.refused(says='a cloud start needs 2.1.319 or later')
 
     def test_an_email_address_is_refused(self):
         self.refused('Ask someone@example.com about it.\n', says='an email address')
@@ -109,6 +140,31 @@ class Refusals(CloudCase):
         with self.assertRaises(LaunchError):
             cloud.start(self.h.settings, self.host, self.wt, 'no-such.md', account='1')
         self.assertEqual(self.host.clouds, [])
+
+
+@real_git('git branch -r --contains: the fake lacks --contains')
+class OnOrigin(unittest.TestCase):
+    """Host.on_origin against a repository with a bare origin: kitlib.git.cmd's fetch, then
+    `branch -r --contains HEAD`."""
+
+    def setUp(self):
+        from kitlib.launcher.host import Host
+        self.repo = TempRepo(bare_remote=True)
+        self.addCleanup(self.repo.cleanup)
+        self.wt = self.repo.worktree('graph')
+        self.on_origin = Host.on_origin
+
+    def test_a_pushed_head_is_on_origin(self):
+        self.assertIs(self.on_origin(None, self.wt), True)
+
+    def test_an_unpushed_commit_is_not(self):
+        self.repo.write('new.txt', 'x\n', root=self.wt)
+        self.repo.commit('unpushed', 'new.txt', cwd=self.wt)
+        self.assertIs(self.on_origin(None, self.wt), False)
+
+    def test_a_fetch_that_fails_says_nothing(self):
+        self.repo.git('remote', 'set-url', 'origin', os.path.join(self.repo.base, 'no-such.git'))
+        self.assertIsNone(self.on_origin(None, self.wt))
 
 
 if __name__ == '__main__':

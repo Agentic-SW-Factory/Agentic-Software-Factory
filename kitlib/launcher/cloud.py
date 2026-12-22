@@ -18,9 +18,17 @@ from kitlib.launcher import accounts as A
 from kitlib.launcher import start as kstart
 from kitlib.launcher.settings import LaunchError
 
-# what a brief may not hold: it leaves this machine as written
-LOCAL_PATH = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|~[\\/]|/home/|/Users/|%USERPROFILE%|\$HOME\b',
-                        re.I)
+# what a brief may not hold: it leaves this machine as written. Looked for outside http(s) URLs
+# (URL): a drive path (Z:\ or Z:/), an MSYS drive path (/z/), a share (\\server\ or //server/),
+# ~/, /home/, /Users/, and the home and app-data variables of cmd, PowerShell and sh
+URL = re.compile(r'https?://\S+', re.I)
+LOCAL_PATH = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]'
+                        r'|(?<![\w.:/-])/[A-Za-z]/'
+                        r'|\\\\[^\\\s]+\\|(?<![\w:])//[\w.-]+/'
+                        r'|~[\\/]|/home/|/Users/'
+                        r'|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|HOMEPATH|HOMEDRIVE)%'
+                        r'|\$env:(?:USERPROFILE|APPDATA|LOCALAPPDATA|HOMEPATH|HOME)\b'
+                        r'|\$\{HOME\}|\$HOME\b', re.I)
 EMAIL = re.compile(r'([A-Za-z0-9._%+-]+)@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
 LEAD = ('You are a cloud worker for this repository. Create the branch %(branch)s at commit %(sha)s '
         '(git checkout -b %(branch)s %(sha)s) and do all your work on it. Commit by explicit paths, each '
@@ -32,7 +40,7 @@ LEAD = ('You are a cloud worker for this repository. Create the branch %(branch)
 def brief_problem(text):
     """Why `text` may not go to the cloud (a local path or an email address), else None. A
     noreply@ address and a git@<host>: remote URL are allowed."""
-    m = LOCAL_PATH.search(text)
+    m = LOCAL_PATH.search(URL.sub(' ', text))
     if m:
         return 'a local path (%s)' % m.group(0)
     for m in EMAIL.finditer(text):
@@ -43,16 +51,33 @@ def brief_problem(text):
     return None
 
 
-def no_upload_env():
-    """The variables that stop the CLI uploading the local repository: the default host's readers'
-    CLOUD_ENV (kitlib.host.registry.host_module). A host with none: a LaunchError."""
-    try:
-        env = getattr(registry.host_module(), 'CLOUD_ENV', None)
-    except ModuleNotFoundError:
-        env = None
-    if not env:
+def upload_switch():
+    """(the variables that stop the CLI uploading the local repository, the lowest CLI version that
+    honours them): the default host's readers' CLOUD_ENV and CLOUD_MIN_VERSION (accounts._host_reads).
+    A host with either missing: a LaunchError."""
+    reads = A._host_reads()
+    env, least = getattr(reads, 'CLOUD_ENV', None), getattr(reads, 'CLOUD_MIN_VERSION', None)
+    if not env or not least:
         raise LaunchError('The host names no way to turn off the local upload of a cloud start. Nothing was started.')
-    return dict(env)
+    return dict(env), least
+
+
+def version_of(text):
+    """The first dotted version in `text` as a tuple of ints, or None."""
+    m = re.search(r'\b(\d+)\.(\d+)\.(\d+)\b', text or '')
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def check_version(host, folder, environ, least):
+    """Refuse (LaunchError) a CLI older than `least` (a tuple) or whose version cannot be read: an
+    older one ignores the no-upload variable."""
+    rc, said = host.cli_version(folder, environ)
+    got = version_of(said) if rc == 0 else None
+    if got is None or got < tuple(least):
+        raise LaunchError('The session CLI is %s; a cloud start needs %s or later, which honours the no-upload '
+                          'variable. Nothing was started.'
+                          % ('version %s' % '.'.join(map(str, got)) if got else 'of a version that could not be read '
+                             '(%s)' % (said or '').strip()[:200], '.'.join(map(str, least))))
 
 
 def start(settings, host, worktree, brief, account='auto', name=None, force=False, plan=False):
@@ -90,12 +115,13 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
     who = registry.host(kstart.CLI_HOST).profile.attribution
     prompt = LEAD % dict(branch=branch, sha=sha, name=who.name, email=who.email) + text
     args = ['--cloud', prompt, '-n', name]
-    no_upload = no_upload_env()
+    no_upload, least = upload_switch()
     if plan:
         return out + ['Would run in %s, account %s (%s): --cloud <the lead and the brief, %d characters> '
                       '-n %s' % (worktree, acct, folder, len(prompt), name),
                       'Environment: %s; every host variable and the session marks dropped (no fetch of origin '
-                      'was made)' % ' '.join('%s=%s' % kv for kv in sorted(no_upload.items())),
+                      'and no CLI version read was made; it needs %s or later)'
+                      % (' '.join('%s=%s' % kv for kv in sorted(no_upload.items())), '.'.join(map(str, least))),
                       'The prompt:', prompt]
     on = host.on_origin(worktree)
     if on is not True:
@@ -103,10 +129,13 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
                           'Nothing was started.' % (branch, sha, 'not on origin' if on is False
                                                     else 'not known to be on origin (git fetch or branch failed)'))
     environ = sessionmark.child_environment(os.environ, None, additions=no_upload)
+    check_version(host, folder, environ, least)
     rc, said = host.cloud(args, folder, worktree, environ)
-    if rc is None:
+    if rc is None and said == A.TIMED_OUT % A.TIMEOUT:
         return out + ['%s. The cloud session %s may have started: look for it in ListAgents or the cloud '
                       'sessions list before any retry.' % (said, name)]
+    if rc is None:
+        raise LaunchError('The --cloud start did not run: %s. Nothing was started.' % said)
     if rc != 0:
         raise LaunchError('The --cloud start exited %d: %s' % (rc, said.strip()))
     return out + ['Started the cloud session %s on %s at %s (account %s).' % (name, branch, sha, acct)] + \

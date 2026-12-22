@@ -75,6 +75,7 @@ class FakeHost(Host):
         self.common = None                     # place()'s common git folder
         self.origin, self.fetched = True, []   # on_origin's answer; the folders it was asked of
         self.clouds, self.cloud_result = [], (0, 'session started\n')   # cloud calls; what cloud returns
+        self.versions, self.version_result = [], (0, '2.1.356 (Claude Code)\n')   # cli_version calls; its answer
 
     def env(self, name):
         return self.environ.get(name)
@@ -103,6 +104,10 @@ class FakeHost(Host):
     def on_origin(self, folder):
         self.fetched.append(folder)
         return self.origin
+
+    def cli_version(self, account_folder, environ):
+        self.versions.append(account_folder)
+        return self.version_result
 
     def cloud(self, args, account_folder, cwd, environ):
         self.clouds.append((list(args), account_folder, cwd, dict(environ)))

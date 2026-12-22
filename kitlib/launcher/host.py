@@ -51,19 +51,21 @@ class Host(object):
 
     def on_origin(self, folder):
         """True when `folder`'s HEAD is on some origin/* branch after `git fetch origin`, False when
-        on none, None when git could not say (cloud.py: a cloud session clones from GitHub)."""
-        from kitlib.proc import job
-        try:
-            if subprocess.run(['git', '-C', folder, 'fetch', 'origin'], capture_output=True, text=True,
-                              timeout=120, creationflags=job.no_window_flags(0)).returncode != 0:
-                return None
-            r = subprocess.run(['git', '-C', folder, 'branch', '-r', '--contains', 'HEAD', '--list', 'origin/*'],
-                               capture_output=True, text=True, timeout=120, creationflags=job.no_window_flags(0))
-        except (OSError, subprocess.SubprocessError):
+        on none, None when git could not say (cloud.py: a cloud session clones from GitHub). Both
+        git calls go through kitlib.git.cmd (its job, no prompt); the fetch takes branches alone
+        (cmd.heads_fetch), never the backlog store's refspec."""
+        from kitlib.git import cmd
+        if cmd.call(cmd.heads_fetch('origin'), folder, timeout=120).rc != 0:
             return None
-        if r.returncode != 0:
+        r = cmd.call(['branch', '-r', '--contains', 'HEAD', '--list', 'origin/*'], folder)
+        if r.rc != 0:
             return None
-        return any(line.strip() for line in r.stdout.splitlines())
+        return any(line.strip() for line in cmd.text(r.out).splitlines())
+
+    def cli_version(self, account_folder, environ):
+        """`--version` of the session CLI under `account_folder`, through accounts.Runner:
+        (rc, text). No CLI on PATH: a LaunchError."""
+        return self.cloud(['--version'], account_folder, None, environ)
 
     def cloud(self, args, account_folder, cwd, environ):
         """`claude <args>` (a --cloud start) in `cwd` under `account_folder`, through
