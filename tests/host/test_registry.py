@@ -226,11 +226,18 @@ class Validation(Case):
         hosts = registry.load()
         self.assertEqual(dict(hosts['claude'].role_models), {'deep-worker': 'fable'})
         codex = hosts['codex']
-        self.assertEqual(dict(codex.role_models)['analyst'], dict(codex.tiers)['strong'])
-        self.assertEqual(dict(codex.tiers)['strong'], dict(codex.tiers)['deep'])
+        tiers = dict(codex.tiers)
+        self.assertEqual(registry.tier_model(tiers, dict(codex.role_models)['analyst']), tiers['strong'])
+        self.assertEqual(tiers['strong'], tiers['deep'])
         self.assertEqual(set(dict(codex.role_models)), {'analyst'})
         self.assertEqual({n: h.role_models for n, h in hosts.items() if n not in ('claude', 'codex')},
                          {n: () for n in hosts if n not in ('claude', 'codex')})
+
+    def test_a_tier_name_is_its_model_and_anything_else_is_a_model_as_given(self):
+        tiers = {'light': 'm-light', 'strong': 'm-strong'}
+        self.assertEqual(registry.tier_model(tiers, 'strong'), 'm-strong')
+        self.assertEqual(registry.tier_model(tiers, 'gpt-6.3-astra'), 'gpt-6.3-astra')
+        self.assertEqual(registry.tier_model(tiers, 'fable'), 'fable')
 
     def test_the_hook_data_is_read_and_matches_names_and_prefixes(self):
         hook = registry.host('claude', self.put(kit_hosts())).hook

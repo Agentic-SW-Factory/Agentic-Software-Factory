@@ -228,7 +228,7 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
                 raise LaunchError('--host %s: drop %s: %s. Nothing was started.'
                                   % (cli_host, flag, why.format(h=cli_host)))
         return _start_root(settings, host, cli_host, repo, repo_path, prompt, brief, default_prompt, name,
-                           predecessor, model, effort, whatif)
+                           predecessor, model, effort, whatif, mark)
     if autocompact is None:
         autocompact = DEFAULT_AUTOCOMPACT
     _check_repo_args(repo, repo_path)
@@ -290,21 +290,23 @@ ROOT_REFUSED = (
     ('autocompact', '--autocompact', 'the launcher passes no compact window to a {h} root'),
     ('remote_control', '--no-remote-control', 'the launcher passes no Remote Control flag to a {h} root'),
     ('permission_mode', '--permission-mode', 'the launcher passes no permission mode to a {h} root'),
-    ('agent', '--agent', 'the launcher starts a {h} root as the coordinator only'),
-    ('no_agent', '--no-agent', 'the launcher starts a {h} root as the coordinator only'),
+    ('agent', '--agent', 'the launcher starts a {h} root as the coordinator (start) or a topic session (topic) only'),
+    ('no_agent', '--no-agent', 'the launcher starts a {h} root as the coordinator (start) or a topic session '
+                               '(topic) only'),
     ('home_worktree', '--home-worktree', 'the launcher gives a coordinator no home worktree'))
 
 
 def _start_root(settings, host, cli_host, repo, repo_path, prompt, brief, default_prompt, name, predecessor,
-                model, effort, whatif):
-    """start for another host's coordinator root: its window (window.script with cli_host: the
+                model, effort, whatif, mark=None):
+    """start for another host's root session: its window (window.script with cli_host: the
     PM_KIT_HOST line) runs the command host.root_cli(cli_host) builds (tools/launch.py sets it to the
-    host adapter's root_command: kitlib imports no host). No account folder, home worktree,
-    session settings or pipe record; the name defaults to <repo>-coordinator-<host>."""
+    host adapter's root_command: kitlib imports no host), marked `mark` (topic: window.TOPIC), else
+    the coordinator. No account folder, home worktree, session settings or pipe record; the name
+    defaults to <repo>-coordinator-<host>."""
     if host.root_cli is None:
         raise LaunchError('this launcher cannot start a %s session; run tools/launch.py.' % cli_host)
     _check_common(model, None, None)          # the effort names are the host's (its root_command checks them)
-    role = window.COORDINATOR
+    role = mark or window.COORDINATOR
     _check_repo_args(repo, repo_path)
     folder = _repo_folder(settings, repo, repo_path)
     prompt = first_prompt(prompt, brief, default_prompt, predecessor, True)
@@ -312,7 +314,7 @@ def _start_root(settings, host, cli_host, repo, repo_path, prompt, brief, defaul
     name = name or '%s-coordinator-%s' % ((repo or os.path.basename(os.path.normpath(folder))).lower(), cli_host)
     window.check_name(name, derived)
     try:
-        command = host.root_cli(cli_host)(name, prompt, folder, model, effort)
+        command = host.root_cli(cli_host)(name, prompt, folder, model, effort, role=role)
     except ValueError as e:
         raise LaunchError('--host %s: %s. Nothing was started.' % (cli_host, e)) from None
     text = window.script(name, role, folder, command, None, host.env('AGENT_TEMP'), cli_host=cli_host)
@@ -664,16 +666,26 @@ def deep(settings, host, repo_path, requester, slug, brief=None, brief_text=None
 
 
 def topic(settings, host, worktree, slug, brief, account='auto', model=None, effort=None, autocompact=None,
-          force=False, plan=False, permission_mode=None, mcp=()):
+          force=False, plan=False, permission_mode=None, mcp=(), cli_host=None):
     """A topic session named topic-<slug> (skill topic-session): a plain session (no agent) the owner
     drives, marked window.TOPIC, started in `worktree`, a linked worktree on the branch its records are
     batched for, with `brief` (a file; relative to the worktree) as its first read. Refused, nothing
     started, when the folder is not a linked worktree (never the main checkout), the brief is missing,
-    or a session of that name is running."""
+    or a session of that name is running. cli_host another host's name: that host's root session
+    (start's _start_root) marked window.TOPIC, with no account pick, headroom or running-session check
+    (those read Claude's accounts and command lines); --force, and what start's ROOT_REFUSED names
+    (an --account other than auto among them), refused; it reports through the owner."""
     out = []
+    other = bool(cli_host) and cli_host != CLI_HOST
     if not SLUG.match(slug or ''):
         raise LaunchError("--slug '%s' must be 2-41 characters of a-z, 0-9 and '-', starting with a letter or digit." % slug)
-    _check_common(model, effort, DEFAULT_AUTOCOMPACT if autocompact is None else autocompact)
+    if other:
+        _check_common(model, None, None)      # the effort names are the host's (its root_command checks them)
+        if force:
+            raise LaunchError('--host %s: drop --force: a %s root has no account headroom to override. Nothing '
+                              'was started.' % (cli_host, cli_host))
+    else:
+        _check_common(model, effort, DEFAULT_AUTOCOMPACT if autocompact is None else autocompact)
     if not os.path.isdir(worktree or ''):
         raise LaunchError('No folder at %s' % worktree)
     worktree = os.path.abspath(worktree)
@@ -689,24 +701,32 @@ def topic(settings, host, worktree, slug, brief, account='auto', model=None, eff
     if not os.path.isfile(brief_path):
         raise LaunchError('No brief file at %s' % brief_path)
     name = 'topic-' + slug
-    acct = _pick_or(settings, host, account, out)
-    A.launch_dir(settings, acct)
-    A.check_headroom(settings, acct, host.now(), force, out)
-    _refuse_live(host, name, 'stop it first or pick another --slug.')
+    if other:
+        acct = None if account in (None, '', 'auto') else account      # given: start's ROOT_REFUSED refuses it
+        report = ('tell the owner, for the coordinator your brief names (this session cannot message it), '
+                  'the branch')
+    else:
+        acct = _pick_or(settings, host, account, out)
+        A.launch_dir(settings, acct)
+        A.check_headroom(settings, acct, host.now(), force, out)
+        _refuse_live(host, name, 'stop it first or pick another --slug.')
+        report = 'SendMessage the coordinator your brief names the branch'
     prompt = ("You are %s, a topic session: a plain session the owner drives directly, in the worktree %s. "
               "Read your brief %s first and work from it with the owner. Pull each record before you work on it "
               "(backlog.py -C <this worktree> --session <key> pull <ID>, the key your brief names; drop "
               "--session when the records carry no session:). Create no records: backlog.py add is refused for "
               "this session; tell the owner what you found, and the owner files it or asks a coordinator to. "
               "Never edit the main checkout, and never merge, land or push. When the owner says the work is done, "
-              "run the touched tests and SendMessage the coordinator your brief names the branch, the tip, "
+              "run the touched tests and %s, the tip, "
               "the touched-test results and the records it covers; no gate runs before review, the "
               "coordinator asks for the one final gate on the reviewed tip and lands it."
-              % (name, worktree, brief_path))
-    out += start(settings, host, repo_path=worktree, account=acct, name=name, no_agent=True, model=model,
+              % (name, worktree, brief_path, report))
+    out += start(settings, host, repo_path=worktree, account=acct, name=name, no_agent=not other, model=model,
                  effort=effort, autocompact=autocompact, prompt=prompt, whatif=plan, mark=window.TOPIC,
-                 permission_mode=permission_mode, mcp=mcp)
-    out.append('When its report is in and the branch has landed, stop it: %s' % stop_cmd(name))
+                 permission_mode=permission_mode, mcp=mcp, cli_host=cli_host)
+    out.append('When its report is in and the branch has landed, %s'
+               % ('close its window (stop.py finds no %s session).' % cli_host if other
+                  else 'stop it: %s' % stop_cmd(name)))
     return out
 
 

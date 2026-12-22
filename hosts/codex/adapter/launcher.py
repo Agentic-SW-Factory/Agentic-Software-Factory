@@ -169,15 +169,19 @@ ROOT_ROLE = 'coordinator'
 ROOT_LEAD = 'You are the kit coordinator (%s): your role is the developer_instructions of %s; read it first. '
 
 
-def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_exe=None):
-    """The window command line of an interactive Codex coordinator root (kitlib.launcher.start with
+def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_exe=None, role=ROOT_ROLE):
+    """The window command line of an interactive Codex root session (kitlib.launcher.start with
     cli_host 'codex'): the native binary (native_codex: PM_KIT_CODEX_EXE, PATH, the desktop app;
-    ValueError when there is none or it is a shim), hooks on and the shell marked as plan() marks a
-    codex exec run, then `prompt` after a lead naming the rendered coordinator definition under the
-    stable `kit`. Quoted for the window's shell (kitlib.launcher.window.q). `name` is unused: the
-    window sets PM_KIT_SESSION_NAME (the launcher's builder signature names it for any host)."""
+    ValueError when there is none or it is a shim), hooks on and the shell marked `role` (the
+    coordinator, or topic: start.topic) as plan() marks a codex exec run, then `prompt`, for the
+    coordinator after a lead naming the rendered coordinator definition under the stable `kit`.
+    `model` a tier name is that tier's Codex model (registry.tier_model); one hosts.json maps to
+    ACCOUNT_DEFAULT, or none, passes no --model (the account's model). Quoted for the window's
+    shell (kitlib.launcher.window.q). `name` is unused: the window sets PM_KIT_SESSION_NAME (the
+    launcher's builder signature names it for any host)."""
     from kitlib.launcher import window
     from kitlib import platform
+    from kitlib.host import registry
     if effort is not None and effort not in EFFORTS:
         raise ValueError('invalid reasoning effort %r (known: %s)' % (effort, ', '.join(EFFORTS)))
     try:
@@ -187,17 +191,22 @@ def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_
                          '.bat shim is refused)' % (EXE_ENV, exe_name())) from None
     parts = ['& ' + exe if platform.NAME == 'windows' else exe, '--cd', window.q(folder)]
     overrides = [('features.hooks', True),
-                 ('shell_environment_policy.set.%s' % sessionmark.ENV, ROOT_ROLE),
+                 ('shell_environment_policy.set.%s' % sessionmark.ENV, role),
                  ('shell_environment_policy.set.PM_KIT_HOST', HOST)]
     for key, value in overrides:
         parts += ['-c', window.q(key + '=' + toml_value(value))]
-    if model:
+    model = model and registry.tier_model(dict(registry.host(HOST).tiers), model)
+    if model and model != codex_content.ACCOUNT_DEFAULT:
         parts += ['--model', window.q(model)]
     if effort:
         parts += ['-c', window.q('model_reasoning_effort=' + toml_value(effort))]
-    agent = codex_content.agent_name(ROOT_ROLE)
-    toml = '%s/hosts/codex/shell/agents/%s.toml' % (str(kit or kit_root()).replace('\\', '/').rstrip('/'), agent)
-    parts.append(window.q(ROOT_LEAD % (agent, toml) + prompt))
+    lead = ''
+    if role == ROOT_ROLE:
+        agent = codex_content.agent_name(ROOT_ROLE)
+        toml = '%s/hosts/codex/shell/agents/%s.toml' % (
+            str(kit or kit_root()).replace('\\', '/').rstrip('/'), agent)
+        lead = ROOT_LEAD % (agent, toml)
+    parts.append(window.q(lead + prompt))
     return ' '.join(parts)
 
 

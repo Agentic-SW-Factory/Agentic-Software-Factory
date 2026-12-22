@@ -5,7 +5,7 @@ Low-level design of `kitlib/host`, `kitlib/attribution`, the host folders `hosts
 ## Contract
 
 - **`kitlib` names no host.** A host name appears only in `hosts.json`, the host's own folder, the bridge's host halves and peer list, and tests.
-- **`hosts.json` is the registry**, read as data by `host.registry`: adapter module, shell folder, platforms, capabilities, hook data (`guarded_tools`, `fast_path`), the tier-to-model map, `role_models`, and the `profile` section.
+- **`hosts.json` is the registry**, read as data by `host.registry`: adapter module, shell folder, platforms, capabilities, hook data (`guarded_tools`, `fast_path`), the tier-to-model map, `role_models` (each a tier name or a model; `registry.tier_model` reads either), and the `profile` section.
 - **The host contract** (`kitlib/host/__init__.py`): `Action` (what a tool call does, host-neutral), `Decision` (allow through, ask, deny, with the reason), `HostAdapter`, `HostProfile`, `SessionHost`, `CommandHost`. Protocols and data only.
 - **A `HostAdapter`** parses its hook payloads into `Action`, renders a `Decision` back, and supplies its `SessionHost`, `ContentRenderer` and, where the host has them, a `CommandHost`, a launcher, a plugin installer and a push delivery.
 - **A missing capability is declared, never guessed.** A host with no `ask` gets deny with the reason; a host whose hooks carry no subagent identity gets the role-only policy.

@@ -11,6 +11,7 @@ from kitlib.launcher import start, window
 from kitlib.launcher import settings as S
 from tests.launcher import fakes
 from tests.launcher.fakes import role_of, session
+from tests.launcher import test_start
 from tests.launcher.test_start import Base
 
 
@@ -82,6 +83,60 @@ class Topic(Base):
     def test_a_live_topic_session_of_the_name_is_refused(self):
         self.host.procs = [session(4242, 'topic-brain-ui', agent='x')]
         self.refused("A session named 'topic-brain-ui' is already running (PID 4242)")
+
+
+class CodexTopic(Base):
+    """topic with cli_host codex (launch.py topic --host codex): a Codex root (CodexRoot's adapter
+    command) marked topic, with no account, headroom or running-session check."""
+
+    def setUp(self):
+        test_start.CodexRoot.setUp(self)        # its adapter command, kit and binary (not its tests)
+        self.host.where = gitrepo.LINKED
+        self.brief = os.path.join(self.repo, 'topic-brief.md')
+        with open(self.brief, 'w', encoding='utf-8') as f:
+            f.write('brief')
+
+    def topic(self, plan=False, **kw):
+        args = dict(worktree=self.repo, slug='art', brief=self.brief, plan=plan, cli_host='codex')
+        args.update(kw)
+        return '\n'.join(start.topic(self.h.settings, self.host, **args))
+
+    def test_it_opens_a_codex_window_marked_topic_that_reports_through_the_owner(self):
+        out = self.topic(model='gpt-6.3-astra')
+        text, = self.host.opened
+        self.assertEqual(self.host.open_kw, [{'cli_host': 'codex'}])
+        self.assertEqual(role_of(text), window.TOPIC)
+        self.assertIn('shell_environment_policy.set.PM_KIT_ROLE="topic"', text)
+        self.assertIn("--model 'gpt-6.3-astra'", text)
+        self.assertNotIn('You are the kit coordinator', text)
+        self.assertNotIn('--remote-control', text)
+        self.assertIn('tell the owner, for the coordinator your brief names', text)
+        self.assertNotIn('auto picked account', out)
+        self.assertIn('close its window', out)
+
+    def test_a_dry_run_opens_nothing(self):
+        out = self.topic(plan=True)
+        self.assertIn('Would open a new window running:', out)
+        self.assertEqual(role_of(out), window.TOPIC)
+        self.assertEqual(self.host.opened, [])
+
+    def test_the_effort_is_codexs(self):
+        self.topic(effort='ultra')
+        self.assertIn('model_reasoning_effort="ultra"', self.host.opened[0])
+
+    def test_force_and_the_claude_only_flags_are_refused(self):
+        for flag, kw in (('--account', {'account': '2'}), ('--force', {'force': True}), ('--mcp', {'mcp': ('x',)}),
+                         ('--autocompact', {'autocompact': 0}), ('--permission-mode', {'permission_mode': 'auto'})):
+            with self.subTest(flag=flag):
+                with self.assertRaisesRegex(S.LaunchError, '^--host codex: drop %s: .+ Nothing was started.$' % flag):
+                    self.topic(**kw)
+        self.assertEqual(self.host.opened, [])
+
+    def test_a_main_checkout_is_still_refused(self):
+        self.host.where = gitrepo.MAIN
+        with self.assertRaisesRegex(S.LaunchError, 'is not a linked worktree'):
+            self.topic()
+        self.assertEqual(self.host.opened, [])
 
 
 class Plain(Base):

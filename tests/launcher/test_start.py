@@ -768,6 +768,13 @@ class CodexRoot(Base):
         self.assertEqual(self.host.piped, [])
         self.assertIn('no peer pipe on codex', out[-1])
 
+    def test_a_mark_starts_the_root_as_that_role_without_the_coordinator_lead(self):
+        self.go(whatif=False, mark=window.TOPIC)
+        text, = self.host.opened
+        self.assertEqual(role_of(text), window.TOPIC)
+        self.assertIn('shell_environment_policy.set.PM_KIT_ROLE="topic"', text)
+        self.assertNotIn('You are the kit coordinator', text)
+
     def test_a_claude_start_passes_no_cli_host(self):
         start.start(self.h.settings, self.host, repo='alpha', account='1')
         self.assertEqual(self.host.open_kw, [{}])

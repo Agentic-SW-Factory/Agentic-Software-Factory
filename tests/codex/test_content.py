@@ -100,9 +100,20 @@ class Agents(unittest.TestCase):
                 self.assertEqual(got['developer_instructions'],
                                  cc.substitute_body(role, c.role_names()).replace('\r\n', '\n'))
                 host = registry.host('codex')
-                model = dict(host.role_models).get(role.name, dict(host.tiers)[role.tier])
+                model = role.model_for(dict(host.tiers), dict(host.role_models))
                 self.assertEqual(got.get('model'), None if model == cc.ACCOUNT_DEFAULT else model)
                 self.assertNotIn('{{', got['developer_instructions'])
+
+    def test_the_analyst_runs_on_a_model_a_landing_counts_as_strong(self):
+        """hosts.json names the Codex analyst's model by its tier (strong), so the rendered agent's
+        model is that tier's and stays one the reviewer-model check accepts."""
+        from kitlib.landing import verdicts
+        files = cc.renderer().render(kcontent.load(ROOT))
+        got = tomllib.loads(files['hosts/codex/shell/agents/kit-analyst.toml'].decode('utf-8'))
+        strong, why = verdicts.strong_models()
+        self.assertIsNone(why)
+        self.assertEqual(dict(registry.host('codex').role_models)['analyst'], 'strong')
+        self.assertIn(got['model'].casefold(), strong)
 
     def test_only_the_coordinator_gains_a_lead_paragraph_and_its_own_inventory_tool(self):
         """The Codex coordinator's instructions are one leading paragraph, then its body with only the

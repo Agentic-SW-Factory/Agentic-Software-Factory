@@ -10,7 +10,10 @@ only by the shared rules, which count it as an agent session and never as the ow
     host-tool         a tool call outside ALLOWED_TOOLS (kind other), or an MCP tool other than the
                       lock's read tools, the kit read server's (kit_read_call) and, for a role
                       whose role file lists the server's capability, a KIT_SERVED write server's
-                      (kit_write_call): an unknown tool may act in ways no guard rule sees. Agent
+                      (kit_write_call), and, for a PACK_MARKS session, a content pack's server
+                      (pack_server) its repository leaves on (pack_off): an unknown tool may act in
+                      ways no guard rule sees. The mark is PM_KIT_ROLE, so a process the topic
+                      session starts from its shell (a `codex exec` among them) has it too. Agent
                       spawning and messaging tools are outside it until a child's role reaches its
                       hooks (README.md "Not verified").
     host-shell-patch  a shell command that runs apply_patch: a patch sent through the shell is not
@@ -46,6 +49,9 @@ BOOKKEEPING_TOOLS = frozenset({'update_plan', 'create_goal', 'update_goal', 'get
 ALLOWED_TOOLS = READ_TOOLS | BOOKKEEPING_TOOLS | {'write_stdin'}
 PATCH_PROGRAMS = ('apply_patch', 'apply-patch')
 NO_EDIT_MODES = ('read', 'test', 'lander')
+# The marks a content pack's MCP servers open to (pack_server): a topic session the owner drives
+# (kitlib.launcher.start.topic), never a coordinator or a worker.
+PACK_MARKS = ('topic',)
 TAG = '[kit guard: rule=%s role=%s]'
 
 
@@ -132,6 +138,64 @@ def kit_write_call(tool, mark):
     return content.role_lists(mark, KIT_SERVERS[found[0]], kitroot.root())
 
 
+def pack_server(tool, mark):
+    """(pack, server) when `mark` is in PACK_MARKS and `tool` is one of a pack server's tools
+    (mcp__<server>__<name>, kitlib.lockmcp.tool_prefix for Codex) for a server a content/packs.json
+    pack lists and the Codex plugin serves (content.MCP_SERVERS: blender and comfy), else None.
+    Every tool of such a server, not a list: the pack's code is the pack repository's. packs.json
+    is read alone (parse_packs, not load_packs's walk of the skill folders), and a missing or
+    malformed one is None on purpose: uncaught, it would reach kitlib.hookrun.main's catch-all,
+    which denies every tool."""
+    if mark not in PACK_MARKS or not isinstance(tool, str):
+        return None
+    import os
+    from kitlib import content as kcontent, kitroot, lockmcp
+    from hosts.codex.adapter import content as codex_content       # it imports this module
+    try:
+        with open(os.path.join(kitroot.root(), *kcontent.PACKS_REL.split('/')), 'rb') as f:
+            packs = kcontent.parse_packs(f.read())
+    except (OSError, kcontent.ContentError):
+        return None
+    for pack in packs:
+        for server in pack.mcp:
+            prefix = lockmcp.tool_prefix('codex', server=server)
+            if server in codex_content.MCP_SERVERS and tool.startswith(prefix) and len(tool) > len(prefix):
+                return pack.name, server
+    return None
+
+
+def _unplaced(path):
+    """kitlib.guard.place.classify's fallback in pack_off: an UNKNOWN Place where it would start git."""
+    from kitlib.git import repo
+    return repo.Place(repo.UNKNOWN, None, 'a layout only git can place, and the guard runs no git here',
+                      None, None)
+
+
+def pack_off(pack, cwd):
+    """None when the repository `cwd` is in leaves `pack` on (its main checkout's .kit.json
+    `packs`, as kitlib.launcher.start.packs_off reads it), else why the pack's servers are closed.
+    Read with no git, inside the hook's deadline: the place from the guard's filesystem reader
+    (kitlib.guard.place; a layout it would hand to git is unplaced), the main checkout as
+    kitlib.guard.context main_top derives it, and the packs section alone (no derived repo field)."""
+    import os
+    from kitlib import config as kconfig
+    from kitlib.git import repo
+    from kitlib.guard import place
+    cwd = cwd or os.getcwd()
+    p = place.classify(cwd, fallback=_unplaced)
+    if p.kind == repo.MAIN:
+        main = p.top
+    elif p.kind == repo.LINKED and p.common and os.path.basename(p.common).lower() == '.git':
+        main = os.path.dirname(p.common)
+    else:
+        return 'the guard cannot tell which repository %s is in (%s)' % (cwd.replace('\\', '/'), p.detail)
+    try:
+        on = kconfig.load(main, sections=('packs',)).section('packs').get(pack)
+    except (OSError, kconfig.ConfigError) as e:
+        return 'cannot read %s: %s' % (kconfig.config_path(main).replace('\\', '/'), e)
+    return None if on is not False else '%s turns the %s pack off (.kit.json packs)' % (main.replace('\\', '/'), pack)
+
+
 def patch_in_shell(action):
     """The apply_patch program a shell Action runs, or None."""
     from kitlib.guard import commands, commands_nested, rules
@@ -162,12 +226,17 @@ def screen(action, environ):
         return _deny('host-tool', '%s is not a tool the kit has reviewed for a Codex agent session: no guard '
                      'rule can see what it does.' % (action.tool or 'This tool'),
                      'return the operation to your caller, who can do it or have the kit review the tool', action)
-    if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)
-                                     or kit_write_call(action.tool, mark)):
-        return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only the '
-                     'machine lock\'s and the kit server\'s read tools here, and kit-records\' and kit-git\'s '
-                     'tools for a role whose role file lists mcp-kit-records or mcp-kit-git.' % action.tool,
-                     'use those read tools, or return the operation to your caller', action)
+    if action.kind == 'mcp':
+        found = pack_server(action.tool, mark)
+        off = pack_off(found[0], action.cwd) if found else None
+        if not (lock_read_call(action.tool) or kit_read_call(action.tool) or kit_write_call(action.tool, mark)
+                or (found and off is None)):
+            return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only '
+                         'the machine lock\'s and the kit server\'s read tools here, kit-records\' and kit-git\'s '
+                         'tools for a role whose role file lists mcp-kit-records or mcp-kit-git, and a content '
+                         'pack\'s servers for a topic session%s.'
+                         % (action.tool, ' (closed here: %s)' % off if off else ''),
+                         'use those read tools, or return the operation to your caller', action)
     if action.kind == 'shell':
         found = patch_in_shell(action)
         if found:

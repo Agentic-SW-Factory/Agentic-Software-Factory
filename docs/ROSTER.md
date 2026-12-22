@@ -29,7 +29,7 @@ standard tier (Claude: `model: sonnet`).
 <!-- rendered: roles -->
 | role | tier | effort | use for |
 |---|---|---|---|
-| analyst | light (codex: gpt-6.2-astra) | high | The read type - design and branch review (skill specialty-review), research (skill specialty-research) and art critique (skill specialty-art-critique); builds and edits nothing. Raised per dispatch only by the "Reviewer model" rule (strong tier), the research rule (standard tier) and the art-critic rule (strong tier) in the dispatch skill's roster file. |
+| analyst | light (codex: strong) | high | The read type - design and branch review (skill specialty-review), research (skill specialty-research) and art critique (skill specialty-art-critique); builds and edits nothing. Raised per dispatch only by the "Reviewer model" rule (strong tier), the research rule (standard tier) and the art-critic rule (strong tier) in the dispatch skill's roster file. |
 | consultant | deep | high | Own long-lived launched session per repository (never dispatched; 1M via launcher). Answers engineering questions from coordinators and workers; never edits, lands or dispatches builds; idle until asked. |
 | coordinator | strong | medium | Main session, never a subagent. Splits work, dispatches agents, reviews designs and branches, queues every LAND verdict for landing at once, brings decisions to the owner. Writes no code. |
 | deep-worker | deep (claude: fable) | xhigh | Own launched session (never dispatched; 1M via launcher). Root cause or concurrency work senior-worker failed at or plainly cannot do; never builds or plans. |
@@ -48,8 +48,9 @@ standard tier (Claude: `model: sonnet`).
 
 Each host maps a tier to a model in `hosts.json` `tiers`, which its renderer's `tier_models()` returns;
 the table below is rendered from it. A host may run one role on a different
-model (`hosts.json` `role_models`, docs/new-host.md), shown in brackets after its tier in the role table:
-deep-worker runs `fable` on Claude by owner decision, while the consultant keeps the `deep` tier's model.
+model (`hosts.json` `role_models`, a tier name or a model, docs/new-host.md), shown in brackets after its
+tier in the role table: deep-worker runs `fable` on Claude by owner decision, while the consultant keeps
+the `deep` tier's model, and the analyst runs Codex's `strong` tier so a review it writes counts as strong.
 
 <!-- rendered: tiers -->
 | tier | claude | codex |
