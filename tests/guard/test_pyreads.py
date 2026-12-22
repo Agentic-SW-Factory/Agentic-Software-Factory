@@ -117,6 +117,22 @@ class OwnerToolRuns(unittest.TestCase):
         _, cmd, inv = inv_of('python "-$c" x.py')
         self.assertTrue(rules.python_unread(cmd, inv.name, inv.args))  # read by its text: code
 
+    def test_an_opener_s_every_run_in_word_order(self):
+        """Git Bash's start: every run it may be, in word order and never re-sorted (a /-led word's first); alone,
+        the first whose word is not /-led, the reading the first-run readers keep. A part's later parts are its
+        first arguments, synthetic Words at their word's span."""
+        inv = inv_of('start /b python tools/machine_lock.py status')[2]
+        texts = lambda run: run and (run[0], [w.text for w in run[1]])
+        self.assertEqual([texts(r)[0] for r in rules._tool_run(inv, True)],
+                         ['b', 'machine_lock.py', 'machine_lock.py', 'status'])
+        self.assertEqual(texts(rules._tool_run(inv)), ('machine_lock.py', ['status']))
+        inv = inv_of("start '//wait,tools/machine_lock.py,reserve' whole")[2]
+        runs = rules._tool_run(inv, True)
+        self.assertEqual([texts(r) for r in runs],
+                         [('machine_lock.py', ['reserve', 'whole']), ('reserve', ['whole']), ('whole', [])])
+        word = runs[0][1][0]
+        self.assertEqual((word.synth, word.start, word.end), (True, inv.args[0].start, inv.args[0].end))
+
 
 class PsNativeUnsure(unittest.TestCase):
     def test_ps_native_unsure(self):

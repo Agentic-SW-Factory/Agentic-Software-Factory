@@ -1079,6 +1079,12 @@ class ParsedRuns(Hub):
     def test_an_owner_verb_after_an_agent_verb(self):
         self.rows(((bash, 'python "%s" questions; python -m tools.hub answer Q-1' % self.hub),), 'hub-owner-verb')
 
+    def test_an_opener_s_every_run_is_read(self):
+        # a /-led path is no start option Git Bash passes; each word an opener may open is a run
+        rooted = self.hub[2:] if self.hub[1:2] == ':' else self.hub
+        self.rows(((bash, 'start "%s" answer Q-1' % rooted), (bash, 'start //b,"%s" answer Q-1' % self.hub)),
+                  'hub-owner-verb')
+
     def test_pythons_own_m_after_a_script_word(self):
         # python's own -m the parser reads: a parsed run of an owner verb; commit.py's -m message
         # after its script word is not python's

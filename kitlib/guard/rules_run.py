@@ -376,18 +376,20 @@ ROOT_OPTS = ('--r', '--ro', '--roo', '--root')          # machine_paths' -C alia
 
 
 def kit_writer(inv):
-    """(the tool's lower-case .py name, its Words) when `inv` runs a kit tool that writes (KIT_TOOL_WRITES), in any
-    form rules_owner reads a run by (python's script, -m and -m runpy, a .py as the program, an opener, the kit
-    command, a computed folder; the bare program `gate` as gate.py), a lookalike name too; else None: another
-    program, a reader, a gate run that runs nothing (gate_words_nothing), and Start-Process, whose words the guard
-    does not read whole (its own unread route stays). xargs is read: its input is words kit_tool_dirs cannot read."""
+    """[(the tool's lower-case .py name, its Words)] for each run of `inv` that is a kit tool that writes
+    (KIT_TOOL_WRITES), in word order, never re-sorted, in any form rules_owner reads a run by (python's script, -m
+    and -m runpy, a .py as the program, an opener's every run, the kit command, a computed folder; the bare program
+    `gate` as gate.py), a lookalike name too; none of: another program, a reader, a gate run that runs nothing
+    (gate_words_nothing), and Start-Process, whose words the guard does not read whole (its own unread route
+    stays). xargs is read: its input is words kit_tool_dirs cannot read."""
     if inv is None or inv.via == 'start-process':
-        return None
-    run = rules_owner.script_run(inv) or rules_owner.computed_script(inv)
-    name = run and ('gate.py' if run[0].lower() == 'gate' else run[0].lower())
-    if not name or name not in KIT_TOOL_WRITES or (name == 'gate.py' and gate_words_nothing(list(run[1]))):
-        return None
-    return name, list(run[1])
+        return []
+    out = []
+    for run in rules_owner.script_run(inv, True) + [rules_owner.computed_script(inv)]:
+        name = run and ('gate.py' if run[0].lower() == 'gate' else run[0].lower())
+        if name and name in KIT_TOOL_WRITES and not (name == 'gate.py' and gate_words_nothing(list(run[1]))):
+            out.append((name, list(run[1])))
+    return out
 
 
 def pack_land(name, words):
@@ -411,7 +413,8 @@ def kit_tool_dirs(event, ctx, cmd, inv, cwd, name, words):
     (ps_nest_unsure), one comes before the tool's words or its last -C, or one after that may split into a word read
     as a -C (PS_SPLIT_C_RE)."""
     full = [inv.word] + list(inv.args) if inv.word is not None else list(inv.args)
-    start = next((i for i, x in enumerate(full) if words and x is words[0]), len(full))
+    start = next((i + (x is not words[0]) for i, x in enumerate(full) if words and (x is words[0] or words[0].synth and
+                  x.start is not None and x.start == words[0].start)), len(full))   # a part of a word: after it
     home, base = getattr(ctx, 'home', None), cmd.cwd   # None after an unknown cd: no relative -C is read
     out, unreadable, marked, last, k = [], inv.via == 'xargs', False, -1, 0
     while k < len(words):
