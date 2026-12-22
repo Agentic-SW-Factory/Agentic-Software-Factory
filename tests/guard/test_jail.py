@@ -842,6 +842,12 @@ class KitToolCheckouts(Base):
         self.assertIn(W.fwd(self.w.wt), W.fwd(d.instead))
         # render_content's checkout is its script's own: the kit export, outside every jail and no repository
         self.refused([('bash', self.tool('render_content', '--write'))], instead=SCRIPT_INSTEAD)
+        # an opener's run: its script is its own part of a word, read where it stands, never another run's
+        rc = '%s/tools/render_content.py' % self.kit
+        self.refused([('bash', "start '%s,--write'" % rc), ('bash', "start 'a.txt,%s'" % rc),
+                      ('bash', "start 'python,%s,--write'" % rc), ('bash', "start '%s,x/render_content.py'" % rc),
+                      ('bash', 'start "x/render_content.py" "%s"' % rc), ('ps', "ii -Path:'%s'" % rc)],
+                     instead=SCRIPT_INSTEAD)
         self.passed([('bash', self.tool('hub', 'questions list')), ('bash', self.tool('machine_lock', 'status'))])
         # not a kit tool: GitHub's hub, node, from a foreign folder
         self.passed([('bash', 'cd "%s"; node x.js' % self.peer), ('bash', 'cd "%s"; hub pr list' % self.peer)])
@@ -933,6 +939,9 @@ class KitToolCheckouts(Base):
                      instead=PACK_OTHER)
         self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x'))], instead=PACK_OTHER,
                      env=COORDINATOR)                                               # the coordinator's subagent
+        # each run has its own grant: new_worktree's does not reach the commit behind it
+        self.refused([('bash', 'start "%s/tools/new_worktree.py" "%s/tools/commit.py" -C "%s"'
+                       % (self.kit, self.kit, self.peer))], instead=PACK_OTHER)
         # no -C: the folder it runs in, which no grant reaches; the Instead is a cd to the session's checkout
         d = self.jailed(self.run_bash('cd "%s"; %s' % (self.peer, self.tool('new_worktree', 'pack/x'))))
         self.assertTrue(d.instead.startswith('cd '), d.instead)
