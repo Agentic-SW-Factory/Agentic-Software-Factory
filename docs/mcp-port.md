@@ -200,7 +200,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | ledger_add | any work tree of the session's repository: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
   | worktree_new | the main checkout only; for a session marked `coordinator`, also the main checkout of a pack its repository writes true (`.kit.json` `packs`, the machine config's `plugin_packs`), with a new `pack/<slug>` branch only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |
-  | design_review_publish | a worktree inside the worktrees folder, never the main checkout |
+  | design_review_publish | a linked worktree directly in this host's worktrees folder (`server.linked_worktree`), never the main checkout; the guard holds it as kit-git: a linked worktree of the session's repository, its group or a pack it writes true |
   | commit, sync_base | a linked worktree directly in this host's worktrees folder; the main checkout gets the CLI's own main-checkout refusal (`gitcheckout.main_refusal`), and the guard's kit-git arm also refuses any checkout outside the session's repository, its group and the linked worktrees of a pack it writes true |
   | land_submit, verdict_add, verdict_carry | the main checkout only (`server.main_checkout`); the guard's kit-land row also refuses any checkout outside the session's repository |
   | gate_run | a linked worktree directly in this host's worktrees folder (`server.linked_worktree`); the main checkout gets `gitcheckout.main_refusal` with gate.py's name, and the guard holds it to a linked worktree of the session's repository or its group, never a pack's |
@@ -211,15 +211,18 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   (`kitlib/guard/mcpcheckout.py`, `refusal`; docs/guard-rules.md; docs/guard-jail-roles.md "Write
   jail", repo groups): `kit-records` and `kit-coord` take its main checkout, a linked worktree or its
   PM data worktree, and a grouped repository's linked worktree, or its main checkout for a session
-  marked `coordinator` (`jail.reach`); `kit-git` a linked worktree only, of either (`jail.sibling`);
+  marked `coordinator` (`jail.reach`); `kit-git` and `design_review_publish` a linked worktree only, of
+  either (`jail.sibling`);
   another repository's checkout, a relative one and none are refused. `kit-land` is held by its row:
   land_submit, verdict_add and verdict_carry as `kit-records` (`jail.reach`), gate_run a linked
   worktree (`jail.sibling`), land_result and gate_result not checked (they take no checkout). A pack
   the repository's `.kit.json` writes true (`packs`, its main checkout from the machine config's
-  `plugin_packs`; docs/guard-jail-roles.md "Write jail", pack repos) adds less: `kit-git` takes its
-  linked worktrees (`jail.sibling` with `packs`), and `worktree_new` its main checkout for a
-  `coordinator` with a new `pack/<slug>` branch and no `existing` (`mcpcheckout.NEW_WORKTREE`,
-  `jail.pack_top`); no other tool takes a pack checkout. The read tools are not checked there;
+  `plugin_packs`; docs/guard-jail-roles.md "Write jail", pack repos) adds less: `kit-git` and
+  `design_review_publish` take its linked worktrees (`jail.sibling` with `packs`), and `worktree_new` its
+  main checkout for a `coordinator` with a new `pack/<slug>` branch and no `existing`
+  (`mcpcheckout.NEW_WORKTREE`, `jail.pack_top`); no other tool takes a pack checkout. A pack branch's
+  verdict goes through the CLI (`verdict.py add -C <pack main checkout>`, a `coordinator` session only;
+  a Codex coordinator hands pack landings to the kit coordinator). The read tools are not checked there;
   each server's own checks above still hold.
 
 ## Each CLI tool

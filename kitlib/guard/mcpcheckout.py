@@ -1,11 +1,11 @@
 """kit-mcp-grant's checkout arm: a kit write server's structured `checkout` argument held to the session's own
-repository, those the machine config groups with it and the pack repositories it uses (docs/mcp-port.md "Checkouts in arguments";
-docs/guard-rules.md, kit-mcp-grant). rolepolicy.kit_grant asks refusal() last, once the role's grant passes; the
-owner's own session never reaches it.
+repository, those the machine config groups with it and the pack repositories it uses (docs/mcp-port.md "Checkouts in
+arguments"; docs/guard-rules.md). rolepolicy.kit_grant asks refusal() last, once the role's grant passes; never the owner.
 
   CHECKOUT_JAIL   {server: {tool or None (the server's default): kind, or None for a tool that reads no checkout}}
   kinds           LINKED     a linked worktree under the main checkout (jail.sibling): kit-land gate_run
-                  GIT        LINKED, or a pack repository's linked worktree (jail.sibling with packs): kit-git
+                  GIT        LINKED, or a pack repository's linked worktree (jail.sibling with packs): kit-git,
+                             kit-coord design_review_publish
                   SAME_REPO  any work tree of the repository: its main checkout, a linked worktree or its PM
                              data worktree; a grouped repository's linked worktree, and its main checkout for a
                              coordinator mark (jail.reach): kit-records, kit-coord and kit-land's default
@@ -52,7 +52,7 @@ NEW_WORKTREE = (_new_worktree, SAME + '; for a coordinator, the main checkout of
                 '.kit.json `packs` (the machine config\'s plugin_packs) with a new %s<slug> branch' % PACK_AREA + OTHER)
 
 CHECKOUT_JAIL = {'kit-git': {None: GIT}, 'kit-records': {None: SAME_REPO},
-                 'kit-coord': {None: SAME_REPO, 'worktree_new': NEW_WORKTREE},
+                 'kit-coord': {None: SAME_REPO, 'worktree_new': NEW_WORKTREE, 'design_review_publish': GIT},
                  'kit-land': {None: SAME_REPO, 'gate_run': LINKED, 'land_result': None, 'gate_result': None}}
 
 
