@@ -633,8 +633,9 @@ class RepoGroups(Base):
 class PackRepos(Base):
     """Pack repos (docs/guard-jail-roles.md "Write jail"): a session of a repository whose .kit.json writes a
     pack true reaches the linked worktrees under that pack's main checkout (the machine config's plugin_packs)
-    for file writes, git that changes the checkout and a kit tool's checkout, never its main checkout (but a
-    coordinator's pack-landing tools: KitToolCheckouts); the pack's read-only and add-only data roots only deny."""
+    for file writes, git that changes the checkout and a kit tool's checkout, never its main checkout (but
+    new_worktree from every session and a coordinator's landing tools: KitToolCheckouts); the pack's read-only and
+    add-only data roots only deny."""
     SUB, DEEP_MAIN = dict(), dict(env=DEEP, sub=False)
 
     def pack(self, packs=True, table=None):
@@ -664,6 +665,7 @@ class PackRepos(Base):
 
     def test_no_grant_without_every_setting(self):
         target = os.path.join(self.w.peer_wt, 'a.py')
+        new_wt = 'python "%s/tools/new_worktree.py" -C "%s" pack/x' % (W.fwd(self.w.kit_dir), W.fwd(self.w.peer))
         for name, packs, table in (('no packs key', None, None), ('packs.creative false', False, None),
                                    ('the pack not listed', True, {'other': self.w.peer}),
                                    ('a relative path', True, {'creative': 'base/peer'}),
@@ -675,6 +677,7 @@ class PackRepos(Base):
                 self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
                 self.jailed(self.write(target))
                 self.jailed(self.write(target, **self.DEEP_MAIN))
+                self.jailed(self.run_bash(new_wt))
 
     def test_a_pack_main_checkout_and_other_repositories_stay_outside(self):
         self.pack()
@@ -736,9 +739,9 @@ class PackRepos(Base):
 
 
 TOOL_INSTEAD = 'Run this call from a session in that repository.'
-PACK_COORD = ("A pack's main checkout takes only your landing tools (land, verdict, new_worktree, worktree_remove, "
+PACK_COORD = ("A pack's main checkout takes only new_worktree and your landing tools (land, verdict, worktree_remove, "
               "gate wait-result); run other tools in a pack worktree or from a session in that repository.")
-PACK_OTHER = ("A pack's main checkout takes only the coordinator's landing tools (land, verdict, new_worktree, "
+PACK_OTHER = ("A pack's main checkout takes only new_worktree and the coordinator's landing tools (land, verdict, "
               "worktree_remove, gate wait-result): report it to your coordinator.")
 SCRIPT_INSTEAD = 'Add -C <your checkout> to the call: with no -C it acts on the checkout that holds its script.'
 
@@ -878,7 +881,7 @@ class KitToolCheckouts(Base):
         self.passed([('bash', self.tool('commit', '-C "{pw}" -m x a.py'))])
         self.refused([('bash', self.tool('new_worktree', '-C "{peer}" kit/x'))])        # a subagent: no main
 
-    def test_a_coordinators_pack_landing_tools_reach_the_pack_main_checkout(self):
+    def test_the_pack_main_checkout_takes_new_worktree_from_any_session_and_landing_tools_from_a_coordinator(self):
         self.pack()
         self.passed([('bash', self.tool('land', '-C "{peer}" --submit pack/x')),
                      ('bash', self.tool('verdict', 'add -C "{peer}" pack/x --reviewed-by r1')),
@@ -886,6 +889,12 @@ class KitToolCheckouts(Base):
                      ('bash', self.tool('worktree_remove', '-C "{peer}" pack/x')),
                      ('bash', self.tool('gate', 'wait-result pack/x --tip abc123 --kind land -C "{peer}"'))],
                     **self.COORD)
+        # new_worktree: a subagent from a linked worktree and from the main checkout, and a deep-worker main session
+        # (any branch name: the guard reads no pack/ prefix)
+        new_wt = [('bash', self.tool('new_worktree', '-C "{peer}" pack/x'))]
+        self.passed(new_wt)
+        self.passed(new_wt, cwd=self.w.main)
+        self.passed([('bash', self.tool('new_worktree', '-C "{peer}" kit/x'))], env=DEEP, sub=False, cwd=self.w.main)
         # a pack worktree: any session, a kit subagent's gate there included
         self.passed([('bash', self.tool('gate', '-C "{pw}"')), ('bash', self.tool('commit', '-C "{pw}" -m x a.py'))])
         self.passed([('bash', self.tool('gate', '-C "{pw}"'))], cwd=self.w.peer_wt)
@@ -897,21 +906,28 @@ class KitToolCheckouts(Base):
                       ('bash', self.tool('gate', '-C "{peer}"')),
                       ('bash', self.tool('gate', 'land pack/x -C "{peer}"'))], instead=PACK_COORD, **self.COORD)
         self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x')),
-                      ('bash', self.tool('new_worktree', '-C "{peer}" pack/x'))], instead=PACK_OTHER)
+                      ('bash', self.tool('verdict', 'add -C "{peer}" pack/x --reviewed-by r1')),
+                      ('bash', self.tool('worktree_remove', '-C "{peer}" pack/x')),
+                      ('bash', self.tool('commit', '-C "{peer}" -m x a.py')),
+                      ('bash', self.tool('gate', 'wait-result pack/x --tip abc123 --kind land -C "{peer}"'))],
+                     instead=PACK_OTHER)
         self.refused([('bash', self.tool('land', '-C "{peer}" --submit pack/x'))], instead=PACK_OTHER,
                      env=COORDINATOR)                                               # the coordinator's subagent
+        # no -C: the folder it runs in, which no grant reaches; the Instead is a cd to the session's checkout
+        d = self.jailed(self.run_bash('cd "%s"; %s' % (self.peer, self.tool('new_worktree', 'pack/x'))))
+        self.assertTrue(d.instead.startswith('cd '), d.instead)
 
     def codex(self, text):
         ev = bash(text, self.w.main, sub=False)
         return guard.decide(hookrun.unidentified(CODEX, action(ev), COORDINATOR), self.w.ctx(environ=COORDINATOR))
 
-    def test_a_codex_coordinator_has_no_main_checkout_reach(self):
-        """Codex marks no session (agent unidentified): no coordinator reach, as its file writes have none."""
+    def test_a_codex_coordinator_gets_only_the_any_session_pack_grant(self):
+        """Codex marks no session (agent unidentified): no coordinator reach, as its file writes have none. The one
+        main checkout it reaches is a pack's for new_worktree, which every session has."""
         self.pack()
-        for text in (self.tool('land', '-C "{peer}" --submit pack/x'), self.tool('new_worktree', '-C "{peer}" pack/x')):
-            with self.subTest(text):
-                d = self.jailed(self.codex(text))
-                self.assertEqual(d.instead, PACK_OTHER)
+        d = self.jailed(self.codex(self.tool('land', '-C "{peer}" --submit pack/x')))
+        self.assertEqual(d.instead, PACK_OTHER)
+        self.assertEqual(self.codex(self.tool('new_worktree', '-C "{peer}" pack/x')).verdict, 'allow')
         self.w.user_config({'guard_repo_groups': {'g': [self.w.main, self.w.peer]}})
         self.jailed(self.codex(self.tool('new_worktree', '-C "{peer}" kit/x')))
 

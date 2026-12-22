@@ -629,7 +629,7 @@ def kit_checkouts(event, ctx, cmd, inv, cwd, role, tool):
         if not jail.same_repo(ctx, path, cwd):
             d = write_jail(event, ctx, path, cwd, role, '`%s` acts on the checkout %s' % (bare(cmd) or cmd.text, fwd(path)),
                            tool=from_c and ('-C' if w is not None else 'script'),
-                           pack_land=from_c and pack_land(name, words))
+                           pack_land=pack_land(name, words) if from_c else None)
             if d:
                 return d
     return None

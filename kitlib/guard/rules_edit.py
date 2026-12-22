@@ -22,7 +22,7 @@ from . import shell as sh
 from .rules_base import (ASK, LEDGER_GLOB_CHARS, UNPLACED, agent_session, bare, fwd, is_owner_session,
                          own_worktree, quote, refuse, run_lock, run_tool, subagent, tag)
 from .rules_owner import hub_real, hub_secret_edit, hub_session
-from .rules_run import is_root
+from .rules_run import PACK_ANY, PACK_COORDINATOR, is_root
 from .rules_gitcore import (GIT_LONG_VALUES, _canon_long, _opts, clean_dry_run, git_call_judged, restore_index_only,
                             stash_reads)
 
@@ -1000,13 +1000,13 @@ def in_dropped(target, dropped, dev):
     return any(jail.inside(t, r.real) for r in dropped)
 
 
-def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None, tool=None, pack_land=False):
+def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None, tool=None, pack_land=None):
     """An agent session's write outside its roots (kitlib.guard.jail): its checkout, its
     repository's other worktrees and a grouped or pack repository's (jail.sibling), temp
     and the .kit.json data roots, judged by the resolved path; then, last, the outer bound (dev_drive_bound).
     `tool`, how a kit tool was given its checkout (rules_write.kit_checkouts): '-C', or 'script' (its script's own,
-    SCRIPT_CHECKOUT), never rewritten; None for the folder it runs in or any other write. With `pack_land`
-    (rules_run.pack_land) a coordinator's also passes at a pack's main checkout (jail.pack_top)."""
+    SCRIPT_CHECKOUT), never rewritten; None for the folder it runs in or any other write. `pack_land`, the tool's
+    grant (rules_run.pack_land): PACK_ANY, or a coordinator's PACK_COORDINATOR, passes at a pack's main checkout."""
     if not target or not agent_session(event, ctx):
         return None
     rs, dev, dropped = jail_view(event, ctx, cwd)
@@ -1014,7 +1014,7 @@ def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None, tool
     coord = jail.coordinator(session_mark(event, ctx))
     if verdict is None or (verdict == jail.OUTSIDE and (
             jail.sibling(ctx, target, cwd, packs=True) or in_dropped(target, dropped, dev) or
-            (pack_land and coord and jail.pack_top(ctx, target, cwd)))):
+            ((pack_land == PACK_ANY or coord and pack_land == PACK_COORDINATOR) and jail.pack_top(ctx, target, cwd)))):
         return dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite, run)
     if tool:
         return refuse('write-jail', role, jail_why(rs, verdict, root, what, target),
@@ -1023,13 +1023,13 @@ def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None, tool
     return jail_refusal(role, rs, verdict, root, what, target, rewrite, run, aim)
 
 
-PACK_MAIN = ("A pack's main checkout takes only %s landing tools (land, verdict, new_worktree, worktree_remove, gate "
-             "wait-result)")
+PACK_MAIN = ("A pack's main checkout takes only new_worktree and %s landing tools (land, verdict, worktree_remove, "
+             "gate wait-result)")
 
 
 def tool_instead(ctx, target, cwd, coord, tool):
     """The Instead of a write-jail refusal of a kit tool's checkout (`tool`, write_jail's): its script's own (the kit
-    export, no repository) takes a -C; a pack's main checkout names the coordinator's landing tools (PACK_MAIN), as
+    export, no repository) takes a -C; a pack's main checkout names new_worktree and the landing tools (PACK_MAIN), as
     the coordinator's (`coord`) own or as another session's to report."""
     if tool == 'script':
         return 'Add -C <your checkout> to the call: with no -C it acts on the checkout that holds its script.'
