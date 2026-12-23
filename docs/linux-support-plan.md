@@ -34,7 +34,16 @@ it was and is proved with the existing Windows suite.
     runs until the owner says so (docs/gate-run.md "Owner steps"). Still open: the Linux leg moves
     to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile. Its live
     proof is done: green run 51187979593 and red run 51096768825 (attempt 2), with the runner
-    delegating cgroups (`containment: strong (S1)`).
+    delegating cgroups (`containment: strong (S1)`). On trial beside it, to replace the runner
+    box: a second job `linux-hosted` on GitHub-hosted `ubuntu-24.04` (pinned: `ubuntu-latest`
+    moves to 26.04, whose systemd changes `systemctl --user`), with `continue-on-error: true`.
+    Before the same three steps it sets up python3.14 (`actions/setup-python`), runs the
+    delegation root step (docs/machine-setup.md "Linux", step 2) under sudo with the stock
+    `/usr/bin/python3`, keeps the runner user lingering, restarts its user manager so the
+    delegation takes, and installs tmux. Its first run on main is judged against the `linux`
+    job of that run: the same containment tier, "leftovers: none", and the same test count or
+    each difference named by its skip reason. Only then does the self-hosted job go. Red
+    proof: the red run above (the ratchet step is unchanged).
 
 ## Other open work
 
