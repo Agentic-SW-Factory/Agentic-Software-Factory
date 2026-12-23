@@ -75,6 +75,29 @@ class P(unittest.TestCase):
         pass
 '''
 
+NOISY = '''
+import unittest
+class T(unittest.TestCase):
+    def test_long(self):
+        with self.subTest(n=7):
+            self.fail('\\n'.join('line %d' % i for i in range(100)))
+'''
+SETUP = '''
+import unittest
+class U(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        raise RuntimeError('no rig')
+    def test_u(self):
+        pass
+'''
+UNENCODABLE = '''
+import unittest
+class V(unittest.TestCase):
+    def test_arrow(self):
+        self.fail('a \\u2192 b')
+'''
+
 BAD = 'tests.test_b.B.test_bad'
 
 
@@ -140,6 +163,25 @@ class Runs(Tree):
         self.assertTrue(run.imports[0].endswith('tests.test_broken'), run.imports)
         self.assertIn(run.imports[0], run.failing)
         self.assertEqual(ratchet.compare(run.failing, []), (run.failing, []))
+
+    def test_a_long_trace_keeps_its_tail(self):
+        run = self.run_suite(self.tree(test_t=NOISY))
+        lines = run.traces['tests.test_t.T.test_long'].splitlines()
+        self.assertEqual(len(lines), ratchet.TRACE + 1)
+        self.assertIn('earlier line(s) cut', lines[0])
+        self.assertEqual(lines[-1], 'line 99')
+
+    def test_a_short_subtest_trace_starts_with_the_subtest_id(self):
+        root = self.tree(test_t=NOISY.replace('range(100)', 'range(2)'))
+        trace = self.run_suite(root).traces['tests.test_t.T.test_long']
+        self.assertEqual(trace.splitlines()[0], 'tests.test_t.T.test_long (n=7)')
+
+    def test_class_setup_and_import_failures_have_their_traces(self):
+        root = self.tree(test_u=SETUP, test_broken='raise ImportError("no such backend")\n')
+        run = self.run_suite(root)
+        self.assertEqual(sorted(run.traces), run.failing)
+        self.assertIn('RuntimeError: no rig', run.traces['setUpClass (tests.test_u.U)'])
+        self.assertIn('no such backend', run.traces[run.imports[0]])
 
     def test_a_failing_tests_package_is_a_broken_run(self):
         """However the baseline reads, a tests package that does not import is never green."""
@@ -234,7 +276,8 @@ class Baselines(Tree):
 class Results(Tree):
     """The child's result line: garbled or malformed is a broken run, never a pass."""
 
-    GOOD = {'failing': [], 'imports': [], 'ran': 1, 'markers': [['windows', 'why', 2]]}
+    GOOD = {'failing': [], 'imports': [], 'ran': 1, 'markers': [['windows', 'why', 2]],
+            'traces': {}}
 
     def test_a_garbled_or_non_object_line_is_no_result(self):
         for line in ('{"failing": [', '[1, 2]', '"text"'):
@@ -255,7 +298,10 @@ class Results(Tree):
                dict(self.GOOD, markers={'windows': 2}),
                dict(self.GOOD, markers=[['windows', 'why']]),
                dict(self.GOOD, markers=[['windows', 'why', '2']]),
-               dict(self.GOOD, markers=[['windows', 3, 2]])]
+               dict(self.GOOD, markers=[['windows', 3, 2]]),
+               {k: v for k, v in self.GOOD.items() if k != 'traces'},
+               dict(self.GOOD, traces=[]),
+               dict(self.GOOD, traces={'tests.a': None})]
         root = self.tree(test_a=PASSING)
         for found in bad:
             with self.subTest(found=found), \
@@ -298,6 +344,25 @@ class Cli(Tree):
         rc, out = self.main('-C', root, '--baseline', stale)
         self.assertEqual(rc, 1, out)
         self.assertIn('ci_ratchet: STALE: tests.test_gone.G.test_x', out)
+
+    def test_a_new_failure_is_followed_by_its_traceback(self):
+        root = self.tree(test_b=FAILING, test_c=ERRORING)
+        listed = self.write(root, 'base.txt', BAD + '\n')
+        rc, out = self.main('-C', root, '--baseline', listed)
+        self.assertEqual(rc, 1, out)
+        after = out.split('ci_ratchet: NEW FAILURE: tests.test_c.C.test_raises\n')[1]
+        self.assertTrue(after.startswith('    Traceback'), out)
+        self.assertIn('\n    RuntimeError: boom\n', after)
+        self.assertNotIn('AssertionError', out)      # the listed failure prints no trace
+
+    def test_a_traceback_the_stream_cannot_encode_is_escaped(self):
+        root = self.tree(test_v=UNENCODABLE)
+        raw = io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding='cp1252')
+        rc = load_cli().main(['-C', root], out=out)
+        text = raw.getvalue().decode('cp1252')
+        self.assertEqual(rc, 1, text)
+        self.assertIn('a \\u2192 b', text)
 
     def test_a_broken_run_is_2(self):
         root = self.tree(init='raise AttributeError("WinDLL")\n', test_a=PASSING)

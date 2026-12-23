@@ -10,7 +10,8 @@ The child is `python -c _CHILD` in `root`: it imports the tests package (a packa
 import is a broken run, never a pass), runs `unittest discover -s tests -t .` and prints one line,
 MARK and a JSON object: the failing ids (failures, errors and unexpected successes; a subtest's
 failure counts as its test's), the import failures among them (unittest's _FailedTest ids), the
-number of tests run and the platform markers by reason (tests/platforms.py REASONS). A child that
+number of tests run, the platform markers by reason (tests/platforms.py REASONS) and each failing
+id's traceback (its last TRACE lines; a subtest's starts with the subtest's id). A child that
 dies, times out or prints no such line is a broken run, as is one that ran no test.
 
 This module must import where kitlib.proc cannot (Linux): it uses
@@ -31,14 +32,16 @@ from kitlib.tooldeps import childenv
 MARK = 'kit-ci-ratchet: '
 RUN_TIMEOUT = 3600                      # seconds for the whole suite in one child
 TAIL = 40                               # lines of the child's output kept for a broken run
+TRACE = 30                              # lines of one failing id's traceback kept
 LINUX_BASELINE = 'tests/linux-baseline.txt'
 WINDOWS_BASELINE = 'tests/windows-baseline.txt'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
-Run = collections.namedtuple('Run', 'broken failing imports ran markers output')
+Run = collections.namedtuple('Run', 'broken failing imports ran markers output traces')
 Run.__doc__ = """One run of the suite. `broken`: None, or why the run says nothing about the tests
 (then `failing` is empty). `failing`, `imports`: sorted ids. `ran`: tests run. `markers`: sorted
-[platform, reason, count]. `output`: the last TAIL lines of the child's output."""
+[platform, reason, count]. `output`: the last TAIL lines of the child's output. `traces`: {failing
+id: its traceback}; an unexpected success has none."""
 
 
 class Refused(Exception):
@@ -48,6 +51,7 @@ class Refused(Exception):
 _CHILD = r'''
 import collections, json, sys, traceback, unittest
 MARK = sys.argv[1]
+TRACE = int(sys.argv[2])
 
 
 def say(**fields):
@@ -79,12 +83,22 @@ def ident(test):
 suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
 imports = sorted({t.id() for t in walk(suite) if type(t).__name__ == '_FailedTest'})
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
-failing = {ident(t) for t, _tb in result.failures + result.errors}
-failing |= {ident(t) for t in result.unexpectedSuccesses}
+traces = {}
+for t, tb in result.failures + result.errors:
+    lines = traces.setdefault(ident(t), [])
+    if t.id() != ident(t):
+        lines.append(t.id())                        # a subtest's id names its parameters
+    lines.extend(tb.rstrip().splitlines())
+for key, lines in traces.items():
+    cut = len(lines) - TRACE
+    if cut > 0:
+        lines = ['... %d earlier line(s) cut' % cut] + lines[cut:]
+    traces[key] = '\n'.join(lines)
+failing = set(traces) | {ident(t) for t in result.unexpectedSuccesses}
 platforms = sys.modules.get('tests.platforms')
 counts = collections.Counter(getattr(platforms, 'REASONS', {}).values())
 say(failing=sorted(failing | set(imports)), imports=imports, ran=result.testsRun,
-    markers=sorted([kind, reason, n] for (kind, reason), n in counts.items()))
+    markers=sorted([kind, reason, n] for (kind, reason), n in counts.items()), traces=traces)
 '''
 
 
@@ -138,7 +152,7 @@ def compare(failing, baseline):
 
 
 def _broken(why, output):
-    return Run(why, [], [], 0, [], output)
+    return Run(why, [], [], 0, [], output, {})
 
 
 def _tail(*files):
@@ -172,6 +186,13 @@ def _markers(markers):
     return markers
 
 
+def _traces(traces):
+    """The result's traces, checked: a dict of id to traceback text; ValueError else."""
+    if not (isinstance(traces, dict) and all(isinstance(v, str) for v in traces.values())):
+        raise ValueError('traces is not a dict of id to text: %r' % (traces,))
+    return traces
+
+
 def run_suite(root, timeout=RUN_TIMEOUT, environ=None):
     """Run the whole suite under `root` in one child: a Run. `environ` (default os.environ) is
     scrubbed of the session's kit binding. The child's output goes to files, not pipes, so a test's
@@ -180,7 +201,7 @@ def run_suite(root, timeout=RUN_TIMEOUT, environ=None):
     env['PYTHONIOENCODING'] = 'utf-8'
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen([sys.executable, '-c', _CHILD, MARK], cwd=root, env=env,
+        proc = subprocess.Popen([sys.executable, '-c', _CHILD, MARK, str(TRACE)], cwd=root, env=env,
                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                 creationflags=NO_WINDOW)
         try:
@@ -199,8 +220,9 @@ def run_suite(root, timeout=RUN_TIMEOUT, environ=None):
     try:
         failing, imports = sorted(found['failing']), sorted(found['imports'])
         ran, markers = int(found['ran']), _markers(found['markers'])
+        traces = _traces(found['traces'])
     except (KeyError, TypeError, ValueError) as e:
         return _broken('the result line is malformed: %s' % e, output)
     if ran == 0:
         return _broken('no test ran', output)
-    return Run(None, failing, imports, ran, markers, output)
+    return Run(None, failing, imports, ran, markers, output, traces)
