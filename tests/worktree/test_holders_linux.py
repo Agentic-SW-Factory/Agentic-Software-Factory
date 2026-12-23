@@ -280,7 +280,7 @@ def why_not_free(tree, why):
     real, added = os.path.realpath(tree), []
     if paths.aliased(scan.mounts, real):
         added += _mount_lines(scan.mounts, real)
-    added += [_reason(pid, name, mine) for pid, name in scan.unread[:UNREAD_SHOWN]]
+    added += [_reason(pid, name, mine) for pid, name in sorted(scan.unread)[:UNREAD_SHOWN]]
     if len(scan.unread) > UNREAD_SHOWN:
         added.append('  reason   and %d more' % (len(scan.unread) - UNREAD_SHOWN))
     return '\n'.join(out + (added or ['  reason   a second scan found nothing unread or aliased']))
