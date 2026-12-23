@@ -116,7 +116,11 @@ class KillPath(unittest.TestCase):
                 mock.patch.object(c, 'cg_dir', return_value=tmp):
             for no in (errno.ENODEV, errno.ENOENT):
                 with self.subTest(errno=no), mock.patch.object(c, '_read', side_effect=OSError(no, 'x')):
-                    self.assertEqual(job.pids(), [])
+                    try:
+                        got = job.pids()
+                    except OSError as e:
+                        got = e
+                    self.assertEqual(got, [])
             for no in (errno.EACCES, errno.EIO):
                 with self.subTest(errno=no), mock.patch.object(c, '_read', side_effect=OSError(no, 'x')):
                     with self.assertRaises(OSError):
