@@ -30,8 +30,8 @@ import sys
 
 from kitlib.platform.windows import console as _win
 from kitlib.platform.windows.console import (  # noqa: F401  (the face's names)
-    ALLOCATED, ATTACHED, CONSOLE_CHOICE, CREATE_NO_WINDOW, MARK, NONE, PRESENT, has_console,
-    installed, output_encoding)
+    ALLOCATED, ATTACHED, CONSOLE_CHOICE, CREATE_NO_WINDOW, MARK, NONE, PRESENT, SHOW_MIN_NO_ACTIVE,
+    has_console, installed, output_encoding)
 
 LOG_NAME = 'kit-console-incidents.log'
 CARRIER_LOG_ENV = 'KIT_CONSOLE_INCIDENT_LOG'   # a path that replaces the carrier's log: the tests' own file

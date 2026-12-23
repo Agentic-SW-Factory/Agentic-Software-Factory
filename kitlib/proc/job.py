@@ -24,6 +24,7 @@ command run to its end, its whole tree ended on a timeout: run_short.
 import os
 import select
 import subprocess
+import sys
 import time
 
 import kitlib.platform
@@ -124,6 +125,51 @@ def run_short(argv, timeout, grace, **popen_kw):
         return p.returncode, out, err
     finally:
         j.close()
+
+
+CONSOLE_GRACE = 1   # seconds the console start's tree has after end_and_wait (run_short's grace)
+
+
+def run_in_console(argv, timeout, folder, env=None, cwd=None):
+    """argv's exit code, argv run in a terminal of its own with no std handle redirected (a CLI that
+    refuses to run without an interactive terminal); None when it ended with no exit code read.
+    Run through run_short: its whole tree is ended past `timeout` and TimeoutExpired raised;
+    OSError when it cannot start.
+
+    Windows: conhost (which honours the minimized, unfocused show flag where Windows Terminal is
+    the default terminal) runs kitlib.platform.windows.console's WRAPPER under the console python,
+    and the wrapper runs argv on conhost's console. conhost drops its child's exit code, so argv
+    and the exit code travel in one result file, made per call in `folder` (the caller's: this
+    reads no config) and deleted on every exit; a file with no exit code in it (the window closed
+    by hand, the wrapper killed) gives None. Off Windows argv inherits this process's std handles,
+    and `folder` is unused."""
+    if kitlib.platform.NAME != 'windows':
+        return run_short(list(argv), timeout, CONSOLE_GRACE, env=env, cwd=cwd)[0]
+    import json
+    import tempfile
+    from kitlib.platform.windows import console as wincon
+    from kitlib.proc import spawn       # spawn imports this module: imported at call time
+    python = spawn.console_python()
+    if python is None:
+        raise OSError('no console python.exe beside %s for the console start' % sys.executable)
+    fd, path = tempfile.mkstemp(prefix='kit-console-', suffix='.json', dir=folder)
+    try:
+        with os.fdopen(fd, 'w', encoding='ascii') as f:
+            f.write(json.dumps({'argv': list(argv)}))
+        flags, startup = wincon.new_console_start()
+        run_short(wincon.conhost_argv(python, path), timeout, CONSOLE_GRACE, env=env, cwd=cwd,
+                  creationflags=flags, startupinfo=startup)
+        try:
+            with open(path, encoding='ascii') as f:
+                rc = json.loads(f.read()).get('rc')
+        except (OSError, ValueError, AttributeError):
+            return None
+        return rc if isinstance(rc, int) and not isinstance(rc, bool) else None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _hold_one(pid):

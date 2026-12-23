@@ -54,6 +54,15 @@ CREATE_NEW_CONSOLE = 0x00000010
 DETACHED_PROCESS = 0x00000008
 CREATE_NO_WINDOW = 0x08000000
 CONSOLE_CHOICE = CREATE_NEW_CONSOLE | DETACHED_PROCESS | CREATE_NO_WINDOW
+SHOW_MIN_NO_ACTIVE = 7                  # SW_SHOWMINNOACTIVE: minimized, never focused
+
+# The console start's wrapper (kitlib.proc.job.run_in_console): conhost drops its child's exit code
+# (measured), so this runs argv on conhost's console, reading {"argv": [...]} from the file named by
+# its one argument and writing {"rc": n} back there. It holds no double quote and no backslash, so
+# no command-line quoting can touch it; the argv is quoted once, by its own subprocess.call.
+WRAPPER = ("import json,subprocess,sys; p=sys.argv[1]; "
+           "a=json.load(open(p,encoding='ascii'))['argv']; r=subprocess.call(a); "
+           "f=open(p,'w',encoding='ascii'); f.write(json.dumps({'rc':r})); f.close()")
 
 ALLOC_CONSOLE_MODE_NO_WINDOW = 2        # ALLOC_CONSOLE_MODE
 ALLOC_CONSOLE_RESULT_NEW = 1            # ALLOC_CONSOLE_RESULT: 0 none, 1 new, 2 existing
@@ -135,6 +144,23 @@ def output_encoding(flags=0):
     if flags & CONSOLE_CHOICE or not has_console():
         return 'cp%d' % k.GetOEMCP()
     return 'cp%d' % k.GetConsoleOutputCP()
+
+
+def new_console_start():
+    """(creationflags, startupinfo) for a child on a new console of its own, minimized and never
+    focused. The show flag is honoured by conhost, not by Windows Terminal as the default
+    terminal: conhost_argv puts conhost in front."""
+    import subprocess
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = SHOW_MIN_NO_ACTIVE
+    return CREATE_NEW_CONSOLE, si
+
+
+def conhost_argv(python, result_file):
+    """The whole command line of a console start: conhost running WRAPPER under `python` (a console
+    python) with the result file that holds the argv and gets the exit code back."""
+    return ['conhost.exe', python, '-I', '-c', WRAPPER, result_file]
 
 
 def _alloc_no_window():

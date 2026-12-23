@@ -7,7 +7,7 @@ from kitlib.git import repo as gitrepo
 from kitlib.launcher import cloud
 from kitlib.launcher.settings import LaunchError
 from tests.gitfixture import TempRepo
-from tests.launcher.fakes import FakeHost, Home
+from tests.launcher.fakes import FakeHost, Home, trust
 from tests.realgit import real_git
 
 BRIEF = 'Build the world graph and commit it.\n'
@@ -23,6 +23,7 @@ class CloudCase(unittest.TestCase):
         self.host = FakeHost(self.h.root)
         self.host.where = gitrepo.LINKED
         self.host.common = self.repo.common_dir()
+        trust(self.h.accounts['1'][0], self.wt)
 
     def brief(self, text=BRIEF):
         with open(os.path.join(self.wt, 'brief.md'), 'w', encoding='utf-8') as f:
@@ -62,7 +63,8 @@ class Starts(CloudCase):
         self.assertNotIn('CLAUDE_CODE_ENTRYPOINT', env)
         self.assertEqual(self.host.fetched, [self.wt])
         self.assertEqual(self.host.versions, [folder])
-        self.assertTrue(any('Started the cloud session repo-cloud-graph' in line for line in out))
+        self.assertIn('Started the cloud session repo-cloud-graph', out[-1])
+        self.assertIn('find it by name', out[-1])
 
     def test_a_noreply_address_and_a_git_remote_url_are_allowed(self):
         self.start('Push to git@github.com:example/repo.git; trailer <noreply@anthropic.com>.\n')
@@ -78,10 +80,22 @@ class Starts(CloudCase):
         self.assertTrue(any('CLAUDE_CODE_DISABLE_FEATURE_FLAGS=1' in line for line in out))
         self.assertTrue(any('-n repo-cloud-graph' in line for line in out))
 
-    def test_a_timeout_says_the_session_may_have_started(self):
-        self.host.cloud_result = (None, 'claude ran past 300 s')
-        out = self.start()
-        self.assertIn('may have started', out[-1])
+    def test_a_timeout_or_a_lost_exit_code_says_the_session_may_have_started(self):
+        from kitlib.launcher import accounts as A
+        for said in (A.TIMED_OUT % A.TIMEOUT, A.NO_RESULT):
+            with self.subTest(said=said):
+                self.host.cloud_result = (None, said)
+                out = self.start()
+                self.assertIn('may have started', out[-1])
+                self.assertNotIn('Nothing was started', out[-1])
+
+    def test_a_nonzero_exit_says_nothing_was_started_and_the_message_is_not_kept(self):
+        self.host.cloud_result = (1, '')
+        with self.assertRaises(LaunchError) as e:
+            self.start()
+        self.assertIn('exited 1', str(e.exception))
+        self.assertIn('Nothing was started', str(e.exception))
+        self.assertIn('not kept', str(e.exception))
 
     def test_a_cli_that_could_not_run_is_refused_not_maybe_started(self):
         self.host.cloud_result = (None, 'cannot run claude: [WinError 206] The filename or extension is too long')
@@ -135,6 +149,14 @@ class Refusals(CloudCase):
         from unittest import mock
         with mock.patch.object(cloud.registry, 'host_module', return_value=object()):
             self.refused(says='no way to turn off the local upload')
+
+    def test_an_untrusted_worktree_is_refused_before_any_fetch_also_under_what_if(self):
+        trust(self.h.accounts['1'][0])
+        for plan in (False, True):
+            with self.subTest(plan=plan):
+                with self.assertRaisesRegex(LaunchError, 'does not trust'):
+                    self.start(plan=plan)
+        self.assertEqual((self.host.clouds, self.host.fetched, self.host.versions), ([], [], []))
 
     def test_a_missing_brief_is_refused(self):
         with self.assertRaises(LaunchError):

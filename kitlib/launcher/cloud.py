@@ -6,6 +6,8 @@
 The brief goes to the cloud word for word, so a brief naming a local path or an email address is
 refused. The CLI runs with the host readers' CLOUD_ENV (feature-flag fetching off), which turns off
 --cloud's upload of the local repository: a start works only by cloning from GitHub, so HEAD must be on origin.
+The CLI refuses --cloud without an interactive terminal, so it runs in a terminal of its own
+(Host.cloud), and its exit code alone says whether the session was made; its output is not read.
 A refusal is a LaunchError: nothing started.
 """
 import os
@@ -110,6 +112,7 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
     acct = kstart._pick_or(settings, host, account, out)
     folder = A.launch_dir(settings, acct)
     A.check_headroom(settings, acct, host.now(), force, out)
+    kstart.check_trusted(settings, folder, worktree, 'account %s' % acct)
     repo = os.path.basename(os.path.dirname(place.common)) if place.common else os.path.basename(worktree)
     name = name or '%s-cloud-%s' % (repo, branch.rsplit('/', 1)[-1])
     who = registry.host(kstart.CLI_HOST).profile.attribution
@@ -131,12 +134,13 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
     environ = sessionmark.child_environment(os.environ, None, additions=no_upload)
     check_version(host, folder, environ, least)
     rc, said = host.cloud(args, folder, worktree, environ)
-    if rc is None and said == A.TIMED_OUT % A.TIMEOUT:
+    if rc is None and said in (A.TIMED_OUT % A.TIMEOUT, A.NO_RESULT):
         return out + ['%s. The cloud session %s may have started: look for it in ListAgents or the cloud '
                       'sessions list before any retry.' % (said, name)]
     if rc is None:
         raise LaunchError('The --cloud start did not run: %s. Nothing was started.' % said)
     if rc != 0:
-        raise LaunchError('The --cloud start exited %d: %s' % (rc, said.strip()))
-    return out + ['Started the cloud session %s on %s at %s (account %s).' % (name, branch, sha, acct)] + \
-        [line for line in said.splitlines() if line.strip()]
+        raise LaunchError('The --cloud start exited %d. Nothing was started. Its message showed in its own '
+                          'window, which closed: on Windows it is not kept.' % rc)
+    return out + ['Started the cloud session %s on %s at %s (account %s). Its id and link showed in its own '
+                  'window: find it by name in ListAgents or claude.ai/code.' % (name, branch, sha, acct)]

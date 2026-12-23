@@ -152,6 +152,10 @@ HAZARD_EXEMPT = {
     ('kitlib/platform/windows/console.py', '<module>', 'DETACHED_PROCESS'): (
         2, 'the CreateProcess hook itself: it defines the bit and reads it in CONSOLE_CHOICE to '
            'leave a caller\'s own console choice alone; it never asks for one'),
+    ('kitlib/platform/windows/console.py', 'new_console_start', 'CREATE_NEW_CONSOLE'): (
+        1, 'the one deliberate console window: claude --cloud refuses to run without an '
+           'interactive terminal, so job.run_in_console starts conhost in a new console, minimized '
+           'and never focused (docs/launcher.md "Cloud")'),
     ('kitlib/platform/windows/win32.py', '<module>', 'CREATE_NEW_CONSOLE'): (
         1, 'the constant definition the kit\'s callers and tests name; defining it starts nothing'),
     ('kitlib/platform/windows/win32.py', '<module>', 'DETACHED_PROCESS'): (

@@ -62,20 +62,34 @@ class Host(object):
             return None
         return any(line.strip() for line in cmd.text(r.out).splitlines())
 
-    def cli_version(self, account_folder, environ):
-        """`--version` of the session CLI under `account_folder`, through accounts.Runner:
-        (rc, text). No CLI on PATH: a LaunchError."""
-        return self.cloud(['--version'], account_folder, None, environ)
-
-    def cloud(self, args, account_folder, cwd, environ):
-        """`claude <args>` (a --cloud start) in `cwd` under `account_folder`, through
-        accounts.Runner: (rc, text). No claude on PATH: a LaunchError."""
+    def _runner(self, environ):
+        """An accounts.Runner with `environ`; no claude on PATH: a LaunchError."""
         from kitlib.launcher import accounts
         from kitlib.launcher.settings import LaunchError
         runner = accounts.Runner(home=self.home, environ=environ)
         if not runner.available():
             raise LaunchError('The session CLI is not on PATH: nothing was started.')
-        return runner.run(args, account_folder, cwd=cwd)
+        return runner
+
+    def cli_version(self, account_folder, environ):
+        """`--version` of the session CLI under `account_folder`, piped through accounts.Runner:
+        (rc, text). No CLI on PATH: a LaunchError."""
+        return self._runner(environ).run(['--version'], account_folder)
+
+    def cloud(self, args, account_folder, cwd, environ):
+        """`claude <args>` (a --cloud start) in `cwd` under `account_folder`, through
+        accounts.Runner in a terminal of its own (the CLI refuses --cloud without one): (rc, text),
+        the text '' or the Runner's. Its result file goes in the per-user kit temp folder for
+        `cwd` (work_temp), made here if missing. No claude on PATH, or no such folder: a
+        LaunchError."""
+        from kitlib.launcher.settings import LaunchError
+        runner = self._runner(environ)
+        try:
+            folder = kuser.work_temp(cwd, home=self.home)
+            os.makedirs(folder, exist_ok=True)
+        except (OSError, RuntimeError, kuser.ConfigError) as e:
+            raise LaunchError('No kit temp folder for the cloud start (%s): nothing was started.' % e)
+        return runner.run(args, account_folder, cwd=cwd, console_dir=folder)
 
     def place(self, folder):
         """kitlib.git.repo.classify(folder): MAIN, LINKED, NONE or UNKNOWN, and the work tree's top."""

@@ -34,7 +34,7 @@ import subprocess
 
 from kitlib import platform
 from kitlib.host import agentname, registry, sessionmark
-from kitlib.proc.console import output_encoding
+from kitlib.proc.console import SHOW_MIN_NO_ACTIVE, output_encoding
 from kitlib.proc.spawn import SCHEDULED_ENV
 
 ROLE_ENV = sessionmark.ENV
@@ -53,7 +53,6 @@ AGENT = re.compile(r'^(?:%s)?[A-Za-z0-9_-]+$' % re.escape(agentname.PREFIX))
 # The modes a launch may ask for; wider ones (dontAsk, bypassPermissions) are the owner's call to add.
 PERMISSION_MODES = ('default', 'acceptEdits', 'auto')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
-SHOW_MIN_NO_ACTIVE = 7
 
 USER_ENV = ("foreach ($k in [Environment]::GetEnvironmentVariables('User').Keys) { if (@('Path','TEMP','TMP') "
             "-notcontains $k) { Set-Item -Path ('env:' + $k) -Value ([Environment]::GetEnvironmentVariable($k, 'User')) } }")
