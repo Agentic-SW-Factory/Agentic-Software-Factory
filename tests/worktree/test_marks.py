@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from kitlib.worktree import marks, remove_checks, sweep
 from tests import gitfixture
@@ -331,13 +332,23 @@ class Load(unittest.TestCase):
             ({'version': 1, 'marks': [dict(GOOD, at='2026-10-01 10:00')]}, 'at '),
             ({'version': 1, 'marks': [GOOD, dict(GOOD)]}, 'is marked twice'),
             ('{', 'is not valid JSON'),
-            ('[' * 100000 + ']' * 100000, 'nested too deeply'),
         ]
         for data, words in bad:
             with self.subTest(data=str(data)[:80]):
                 got, why = self.load_of(data)
                 self.assertIsNone(got)
                 self.assertIn(words, why)
+
+    def test_a_file_nested_too_deep_to_parse_is_unreadable(self):
+        """The depth at which json.loads raises RecursionError differs by Python build and stack
+        size, so a mock raises it here."""
+        marks.save(self.path, [GOOD])
+        parser = mock.Mock(loads=mock.Mock(side_effect=RecursionError))
+        with mock.patch.object(marks, 'json', parser):
+            got, why = marks.load(self.path)
+        self.assertIsNone(got)
+        self.assertIn('nested too deeply', why)
+        parser.loads.assert_called_once()
 
     def test_the_lock_is_held_for_its_block(self):
         with marks.locked(self.path):
