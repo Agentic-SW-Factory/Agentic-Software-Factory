@@ -55,7 +55,9 @@ def main(argv=None, out=None):
     out = sys.stdout if out is None else out
 
     def say(line):
-        out.write(line + '\n')
+        # A traceback may hold what the stream cannot encode: escape it, never fail on it.
+        encoding = getattr(out, 'encoding', None) or 'utf-8'
+        out.write(line.encode(encoding, 'backslashreplace').decode(encoding) + '\n')
         out.flush()
     a = build_parser().parse_args(argv)
     try:
@@ -110,6 +112,8 @@ def _run(a, say):
     new, stale = ratchet.compare(run.failing, baseline)
     for test in new:
         say('ci_ratchet: NEW FAILURE: %s' % test)
+        if test in run.traces:
+            say('    ' + run.traces[test].replace('\n', '\n    '))
     for test in stale:
         say('ci_ratchet: STALE: %s (it passes or is gone: take it out of the baseline)' % test)
     if new or stale:
