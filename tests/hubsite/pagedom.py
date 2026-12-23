@@ -232,6 +232,8 @@ HARNESS = r"""
 const { writeFileSync } = require("fs"), { inspect } = require("util");
 // Write `text` to file descriptor `fd` whole, then exit with `code`. process.stdout and process.stderr write to a
 // pipe later on POSIX, and an exit drops what is left; this write is done, or has thrown, before the exit.
+// Nothing before it may use console, process.stdout or process.stderr: opening one makes its pipe non-blocking, and
+// writeFileSync then throws EAGAIN when the pipe is full.
 const end = (fd, text, code) => { writeFileSync(fd, text + "\n"); process.exit(code); };
 (async () => {
   globalThis.location = { hash: OPTS.hash || "" };

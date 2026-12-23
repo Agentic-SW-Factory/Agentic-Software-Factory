@@ -124,9 +124,14 @@ class FakeProc(object):
             for path in maps:
                 f.write('7f0000000000-7f0000001000 r--p 00000000 08:01 123      %s\n' % path)
 
+    def stat(self, pid, comm='python3', state='S', ppid=1, flags=0, start=0):
+        """Write the stat of process `pid`, up to its `start` (clock ticks after boot, field 22)."""
+        with open(os.path.join(self.root, str(pid), 'stat'), 'w') as f:
+            f.write('%d (%s) %s %d 1 1 0 -1 %d%s %d' % (pid, comm, state, ppid, flags, ' 0' * 12, start))
+
     def add(self, pid, cwd='/', uid=ME, comm='python3', state='S', root='/', exe='/usr/bin/python3',
             fds=(), maps=(), owner=None, status=True, tasks=None, mnt=MNT, ppid=1, flags=0,
-            cgroup=None):
+            cgroup=None, start=0):
         """Process `pid` of real user `uid` (its status; a tuple gives the real, effective, saved
         and file system users), whose /proc folder `owner` owns (the effective user when None, as
         Linux 7.0 shows even a not-dumpable one's). status=False writes no Uid line.
@@ -141,8 +146,7 @@ class FakeProc(object):
             self.links[os.path.join(folder, 'ns', 'mnt')] = mnt
         with open(os.path.join(folder, 'comm'), 'w') as f:
             f.write(comm + '\n')
-        with open(os.path.join(folder, 'stat'), 'w') as f:
-            f.write('%d (%s) %s %d 1 1 0 -1 %d 0 0' % (pid, comm, state, ppid, flags))
+        self.stat(pid, comm, state, ppid, flags, start)
         with open(os.path.join(folder, 'status'), 'w', newline='\n') as f:
             f.write('Name:\t%s\nState:\t%s\nPPid:\t%d\n' % (comm, state, ppid))
             if status:
@@ -206,6 +210,30 @@ def _unusable(folder, mine):
     return 'a thread of it'
 
 
+def _stat(pid):
+    """The stat fields of process `pid` from the third (state) on: its name, the second, may hold
+    spaces and parentheses."""
+    with open(os.path.join(paths.PROC, str(pid), 'stat'), 'rb') as f:
+        return f.read().rsplit(b')', 1)[-1].split()
+
+
+def _age(pid):
+    """How long ago process `pid` started, in whole seconds."""
+    with open(os.path.join(paths.PROC, 'uptime'), 'rb') as f:
+        up = float(f.read().split()[0])
+    return '%d s' % (up - int(_stat(pid)[19]) / os.sysconf('SC_CLK_TCK'))
+
+
+def _ancestor(pid):
+    """'yes' when process `pid` is a parent, at any distance, of this one, else 'no'."""
+    at = paths._pid()
+    while at > 1:
+        at = int(_stat(at)[1])
+        if at == pid:
+            return 'yes'
+    return 'no'
+
+
 def _reason(pid, name, mine):
     """One line: what could not be read of an unread process, and what _whose and _login_process
     decide by. No path it has open, no environment and no command line: a CI log is public."""
@@ -213,11 +241,14 @@ def _reason(pid, name, mine):
     if not os.path.isdir(folder):
         return '  reason   pid %d %s  ended since' % (pid, name)
     flags, parent = paths._flags(folder), paths._ppid(folder)
-    return '  reason   pid %d %s  %s; uids %s; cgroup %s; exec since fork %s; parent %s uids %s' % (
+    above = '?' if parent is None else '%d uids %s' % (
+        parent, _uids(os.path.join(paths.PROC, str(parent))))
+    return ('  reason   pid %d %s  %s; uids %s; cgroup %s; exec since fork %s; parent %s; age %s; '
+            'ancestor %s') % (
         pid, name, _unusable(folder, mine) or 'can be read now', _uids(folder),
         _said(lambda: paths._cgroup(folder)),
         '?' if flags is None else 'no' if flags & paths.PF_FORKNOEXEC else 'yes',
-        '?' if parent is None else parent, _uids(os.path.join(paths.PROC, str(parent))))
+        above, _said(lambda: _age(pid)), _said(lambda: _ancestor(pid)))
 
 
 def _mount_lines(text, tree):
@@ -690,6 +721,15 @@ class Describe(Base):
 
 
 class WhyNotFree(Base):
+    def setUp(self):
+        super().setUp()
+        ticks = mock.patch.object(os, 'sysconf', lambda name: {'SC_CLK_TCK': 100}[name], create=True)
+        ticks.start()
+        self.addCleanup(ticks.stop)
+        self.uptime = os.path.join(self.proc.root, 'uptime')
+        with open(self.uptime, 'w') as f:
+            f.write('1000.50 900.00\n')
+
     def added(self):
         """The lines why_not_free puts after holders.describe's."""
         why = holders.blockers(self.tree)
@@ -701,17 +741,29 @@ class WhyNotFree(Base):
     def test_each_unread_process_gives_its_reason(self):
         self.proc.add(5, uid=ROOT, comm='daemon')
         self.proc.add(10, cwd=DENIED, mnt=DENIED, comm='agent', ppid=5,
-                      cgroup='0::/system.slice/a\n')
-        self.proc.add(11, cwd=DENIED, uid=(ME, ROOT, ROOT, ROOT), comm='tool', ppid=99,
-                      flags=paths.PF_FORKNOEXEC)
-        self.proc.add(12, mnt=OTHER_MNT, comm='podman', ppid=5)
+                      cgroup='0::/system.slice/a\n', start=2000)
+        self.proc.add(11, cwd=DENIED, uid=(ME, ROOT, ROOT, ROOT), comm='a (b) tool',
+                      ppid=99, flags=paths.PF_FORKNOEXEC, start=99050)
+        self.proc.add(12, mnt=OTHER_MNT, comm='podman', ppid=10)
+        self.proc.stat(SELF, ppid=12)
+        bare = self.proc.add(13, comm='bare', owner=ROOT)
+        open(os.path.join(bare, 'status'), 'w').close()
+        os.remove(os.path.join(bare, 'stat'))
         self.assertEqual(self.added(), [
             '  reason   pid 10 agent  ns/mnt EACCES; uids 1000/1000/1000/1000; '
-            'cgroup /system.slice/a; exec since fork yes; parent 5 uids 0/0/0/0',
-            '  reason   pid 11 tool  cwd EACCES; uids 1000/0/0/0; '
-            'cgroup ?; exec since fork no; parent 99 uids ENOENT',
+            'cgroup /system.slice/a; exec since fork yes; parent 5 uids 0/0/0/0; '
+            'age 980 s; ancestor yes',
+            '  reason   pid 11 a (b) tool  cwd EACCES; uids 1000/0/0/0; '
+            'cgroup ?; exec since fork no; parent 99 uids ENOENT; age 10 s; ancestor no',
             '  reason   pid 12 podman  ns/mnt another mount namespace; uids 1000/1000/1000/1000; '
-            'cgroup ?; exec since fork yes; parent 5 uids 0/0/0/0'])
+            'cgroup ?; exec since fork yes; parent 10 uids 1000/1000/1000/1000; age 1000 s; '
+            'ancestor yes',
+            '  reason   pid 13 bare  its users cannot be read; uids ?; cgroup ?; exec since fork ?; '
+            'parent ?; age ENOENT; ancestor no'])
+        os.remove(self.uptime)
+        os.remove(os.path.join(self.proc.root, str(SELF), 'stat'))
+        for line in self.added():
+            self.assertTrue(line.endswith('; age ENOENT; ancestor ENOENT'), line)
 
     def test_a_process_the_scan_does_not_call_unread_gets_no_reason(self):
         self.proc.add(5, uid=ROOT, cwd=DENIED, mnt=DENIED)              # another user's
