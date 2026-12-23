@@ -25,7 +25,7 @@ Missing one: say so and stop (research: ask for the constraints; an art critique
 - **A code review**: the brief as the author received it; the approved design; the diff range
   (merge base and tip) and the worktree; the author's touched-test results and log paths.
 - **Research**: the question, narrow enough to answer; the constraints already settled; what to read.
-- **An art critique**: the inputs skill `specialty-art-critique` names (images only); a missing one is
+- **An art critique**: only the inputs skill `specialty-art-critique` names; a missing one is
   named, never a stop.
 
 ## Hard rules

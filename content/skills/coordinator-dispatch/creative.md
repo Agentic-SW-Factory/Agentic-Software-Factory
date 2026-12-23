@@ -5,14 +5,15 @@ Read from skill `coordinator-dispatch`, "The brief".
 - Art that is code (skill `specialty-tech-art`), scripted 3D props (skill `specialty-3d-assets`)
   and scripted character rigs (skill `specialty-rigging`) go to senior-worker at least, unless the repo's Art rules set the build tier; sound
   (skill `specialty-sound`; the agent cannot hear, so its report ends in a question you put to the
-  owner) to worker at least, senior-worker for design; never weak-worker. They work against an art
+  owner) to worker at least, senior-worker for design; video delivery (skill
+  `specialty-video-delivery`: a finished video made ready for the owner to post) to worker at least; never weak-worker. All but video delivery work against an art
   direction the owner has decided or, where none exists, by the concepts step; the route is the
   pack's (specialty-tech-art/creative.md in the pm-kit-creative repo). A need no route meets -> the
   owner, not another agent.
 - Launched sessions start without Blender, ComfyUI or Suno, and their agents too: before a 3D or Blender
   (ComfyUI generation, or Suno sound) dispatch, a coordinator launched without `--mcp blender` (`--mcp comfy`, or `--mcp suno`) posts
   one owner hub to-do (skill hub-ops step 3) carrying two commands in order, `launch.py stop --name <session>` then the exact `launch.py start ... --mcp blender` (`--mcp comfy`, or `--mcp suno`) line, to relaunch it with that flag.
-- Every creative brief carries the creative brief block: the whole section "The brief block" of
+- Every creative brief but video delivery's carries the creative brief block: the whole section "The brief block" of
   specialty-tech-art/creative.md in the pm-kit-creative repo.
   Cannot fill FEEL: ask the repo's consultant once, using the agent's options as the question (none running: decide, and note it in status). Only an owner-only question (<kit>/docs/engineering-rulings.md) goes on the hub.
   STYLE GOAL (the style or use the work is judged against, set before round 1, the owner's own words, unchanged across rounds): take it from the repo's Art direction or style sheet, then the picked concept (new work: the owner's pick sets the style), then words the owner already stated that the consultant's notes hold (it relays, never decides); else ask the owner on the hub, an exception to the sentence above. Never decide or guess it.
