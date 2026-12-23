@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 75
     defaults:
       run:
-        shell: bash
+        shell: as-kitci {0}
     env:
       PY: python3.14
       GIT_AUTHOR_NAME: kit-ci
@@ -60,17 +60,34 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
       - name: setup
+        shell: bash
         run: |
-          sudo env PYTHONDONTWRITEBYTECODE=1 sh installer/machine-setup.sh --delegation --python /usr/bin/python3 --apply
-          sudo loginctl enable-linger "$(id -un)"
-          sudo systemctl restart "user@$(id -u).service"
-          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          sudo useradd --create-home --shell /bin/bash kitci
+          uid=$(id -u kitci) home=~kitci
+          sudo sed -i '/^XDG_/d' /etc/environment
+          sudo env PYTHONDONTWRITEBYTECODE=1 SUDO_UID="$uid" SUDO_USER=kitci sh installer/machine-setup.sh --delegation --python /usr/bin/python3 --apply
+          sudo loginctl enable-linger kitci
+          sudo systemctl restart "user@$uid.service"
           sudo apt-get update
           sudo apt-get install -y tmux
+          sudo cp -a . "$home/kit"
+          sudo chown -R kitci: "$home/kit"
+          sudo tee /usr/local/bin/as-kitci > /dev/null <<EOF
+          #!/bin/bash
+          text=\$(cat "\$1") || exit 1
+          exec sudo -u kitci env -i -C $home/kit HOME=$home USER=kitci LOGNAME=kitci \\
+            SHELL=/bin/bash LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/user/$uid PY="$PY" \\
+            PATH="$pythonLocation/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \\
+            GIT_AUTHOR_NAME="$GIT_AUTHOR_NAME" GIT_AUTHOR_EMAIL="$GIT_AUTHOR_EMAIL" \\
+            GIT_COMMITTER_NAME="$GIT_COMMITTER_NAME" GIT_COMMITTER_EMAIL="$GIT_COMMITTER_EMAIL" \\
+            bash --noprofile --norc -e -o pipefail -c "\$text"
+          EOF
+          sudo chmod 755 /usr/local/bin/as-kitci
       - name: ratchet
         run: $PY tools/ci_ratchet.py -C .
       - name: containment
