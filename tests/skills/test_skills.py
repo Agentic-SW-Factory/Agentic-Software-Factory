@@ -11,14 +11,14 @@ SKILLS = ROOT / "content" / "skills"      # every host ships these (docs/content
 # the pack's own repository: the kit's tree has none, and the pack's run_tests.py runs this module over
 # the kit with the pack laid over it, where the PACKED expectations apply.
 PACK_SKILLS = ROOT / "content" / "packs" / "creative" / "skills"
-PACKED = {"specialty-3d-assets", "specialty-art-critique", "specialty-rigging", "specialty-sound", "specialty-tech-art"}
-HERE = PACKED if PACK_SKILLS.is_dir() else set()     # the pack skills this tree holds
+# the pack skills that must be there, and any other folder the pack brings
+PACKED = ({"specialty-3d-assets", "specialty-art-critique", "specialty-rigging", "specialty-sound", "specialty-tech-art"}
+          | {p.name for p in PACK_SKILLS.glob("*") if p.is_dir()})
 GODOT_SKILL = ROOT / "templates" / "stacks" / "godot" / ".claude" / "skills"
 EXPECTED = {"backlog-ops", "backlog-pricing", "branch-review", "branch-sync", "builder", "coordinator-dispatch",
             "flaky-test-triage", "hub-ops", "ledger-ops", "land-branch", "machine-lock-run", "mutation-testing", "session-handoff",
             "shell-and-worktree-traps",
-            "specialty-3d-assets", "specialty-rigging", "specialty-tech-art", "specialty-sound",
-            "specialty-review", "specialty-research", "specialty-docs", "specialty-art-critique", "topic-session"}
+            "specialty-review", "specialty-research", "specialty-docs", "topic-session"} | PACKED
 # a task specialty a generic agent loads because its brief names it (docs/content.md
 # "Specialty skills"): the agent type its Dispatch line names as the minimum
 SPECIALTY_MIN = {"specialty-3d-assets": "senior-worker", "specialty-rigging": "senior-worker",
@@ -26,6 +26,9 @@ SPECIALTY_MIN = {"specialty-3d-assets": "senior-worker", "specialty-rigging": "s
                  "specialty-sound": "worker", "specialty-review": "analyst",
                  "specialty-research": "analyst", "specialty-docs": "docs-writer",
                  "specialty-art-critique": "analyst"}
+# a pack skill the kit does not list: its Dispatch line opens with any role, and it names its own companions
+UNLISTED = PACKED - set(SPECIALTY_MIN)
+ROLES = "|".join(sorted(p.stem for p in (ROOT / "content" / "roles").glob("*.md")))
 CREATIVE = ("specialty-3d-assets", "specialty-rigging", "specialty-tech-art", "specialty-sound")
 # the one creative.md lives in specialty-tech-art; the other CREATIVE skills reach it as a sibling folder
 CREATIVE_HOME = "specialty-tech-art"
@@ -37,7 +40,7 @@ EXTRA_FILES = {"coordinator-dispatch": ["roster.md", "creative.md", "upkeep.md"]
 # one repo's own: never shipped in the plugin (docs/shipping.md, "Stays repo-local")
 REPO_LOCAL = {"worktree-start"}
 REPO_LOCAL_SUFFIX = "-train-eval"     # the training-and-evaluation workflow skill
-IN_TREE = EXPECTED - (PACKED - HERE)  # the expected skills this tree holds
+IN_TREE = EXPECTED if PACK_SKILLS.is_dir() else EXPECTED - PACKED  # the expected skills this tree holds
 
 
 def skill_dir(name):
@@ -96,13 +99,13 @@ def _shipped_text_files():
 class SkillFilesTest(unittest.TestCase):
     def test_set_is_complete(self):
         self.assertEqual({p.name for p in SKILLS.iterdir() if p.is_dir()}, EXPECTED - PACKED)
-        if HERE:
+        if PACK_SKILLS.is_dir():
             self.assertEqual({p.name for p in PACK_SKILLS.iterdir() if p.is_dir()}, PACKED)
         self.assertFalse(EXPECTED & REPO_LOCAL)
         self.assertFalse([n for n in EXPECTED if n.endswith(REPO_LOCAL_SUFFIX)])
 
     def test_each_skill_is_one_skill_md_plus_listed_references(self):
-        for name in IN_TREE:
+        for name in IN_TREE - UNLISTED:
             self.assertEqual(sorted(p.name for p in skill_dir(name).iterdir()),
                              sorted(["SKILL.md"] + EXTRA_FILES.get(name, [])), name)
 
@@ -164,22 +167,25 @@ class SkillFilesTest(unittest.TestCase):
         """A specialty skill's first body line says the minimum agent type a brief names with it and
         the profile sections it reads; creative work never runs on weak-worker
         (docs/content.md "Specialty skills")."""
-        self.assertEqual({n for n in EXPECTED if n.startswith("specialty-")}, set(SPECIALTY_MIN))
-        for name, minimum in SPECIALTY_MIN.items():
-            if name not in IN_TREE:
-                continue
+        self.assertEqual({n for n in EXPECTED - UNLISTED if n.startswith("specialty-")}, set(SPECIALTY_MIN))
+        for name in sorted(IN_TREE & (set(SPECIALTY_MIN) | UNLISTED)):
             text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             body = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", text, flags=re.S)
             first = next(ln for ln in body.splitlines() if ln.strip() and not ln.startswith("#"))
             self.assertTrue(first.startswith("Dispatch: "), f"{name}: first body line {first!r}")
-            self.assertRegex(first, r"(?<![\w-])%s(?![\w-])" % re.escape(minimum), name)
+            minimum = SPECIALTY_MIN.get(name)
+            self.assertRegex(first, r"(?<![\w-])%s(?![\w-])" % re.escape(minimum) if minimum
+                             else r"^Dispatch: (%s)(?![\w-])" % ROLES, name)
             self.assertIn("profile", first, f"{name}: Dispatch line names no profile section")
             if name in CREATIVE:
                 self.assertIn("never weak-worker", first, name)
 
     def test_specialty_skill_points_at_each_companion(self):
-        for name, extras in EXTRA_FILES.items():
-            if not name.startswith("specialty-") or name not in IN_TREE:
+        companions = {n: e for n, e in EXTRA_FILES.items() if n.startswith("specialty-")}
+        for name in UNLISTED & IN_TREE:
+            companions[name] = [p.name for p in skill_dir(name).iterdir() if p.name != "SKILL.md"]
+        for name, extras in companions.items():
+            if name not in IN_TREE:
                 continue
             text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             for extra in extras:
