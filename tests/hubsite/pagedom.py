@@ -246,9 +246,9 @@ HARNESS = r"""
     started = true; await settle();
   };
   const out = await (async () => { BODY })();
-  console.log(JSON.stringify(out === undefined ? null : out));
-  process.exit(0);
-})().catch(e => { console.error(e); process.exit(1); });
+  // A write to a pipe is asynchronous on POSIX, and an exit drops what is still unwritten: exit once it is through.
+  process.stdout.write(JSON.stringify(out === undefined ? null : out) + "\n", () => process.exit(0));
+})().catch(e => { process.stderr.write(require("util").inspect(e) + "\n", () => process.exit(1)); });
 }
 """
 

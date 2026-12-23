@@ -570,7 +570,8 @@ class PmDataStore(unittest.TestCase):
         self.assertEqual((exc.changed, exc.left), ([DIR + '/BAR.md'], []))
         self.assertFalse(os.path.exists(self.path('NEW')))
         self.assertEqual(self.status(), [])
-        self.assertEqual(os.listdir(os.path.dirname(self.path('NEW'))), ['BAR.md', 'BAZ.md'])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path('NEW')))),
+                         ['BAR.md', 'BAZ.md'])
 
     def test_an_overtaken_file_that_cannot_be_put_back_keeps_what_the_write_wrote(self):
         """The put back fails on the disk: the file is left whole, holding exactly what the
@@ -593,7 +594,8 @@ class PmDataStore(unittest.TestCase):
         self.assertEqual(exc.left, [DIR + '/BAR.md'])
         with open(self.path('BAR'), 'rb') as f:
             self.assertEqual(f.read(), mine.encode('utf-8'))
-        self.assertEqual(os.listdir(os.path.dirname(self.path('BAR'))), ['BAR.md', 'BAZ.md'])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path('BAR')))),
+                         ['BAR.md', 'BAZ.md'])
 
     def test_an_overtaken_path_whose_head_content_cannot_be_read_is_left(self):
         """git gives neither HEAD's entries (ls-tree) nor, in the second case, the blob

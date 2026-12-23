@@ -161,6 +161,87 @@ class FakeProc(object):
         return folder
 
 
+# why_not_free's caps: a red CI run keeps the last 30 lines of a trace
+MOUNTS_SHOWN, UNREAD_SHOWN = 4, 8
+
+
+def _said(read):
+    """What `read()` gives, or the errno name of what it raised; '?' for None or no errno."""
+    try:
+        got = read()
+    except (OSError, ValueError, IndexError) as e:
+        got = errno.errorcode.get(getattr(e, 'errno', None))
+    return '?' if got is None else got
+
+
+def _uids(folder):
+    return _said(lambda: '/'.join(str(n) for n in paths._status_uid(folder)))
+
+
+def _unusable(folder, mine):
+    """The first thing process_paths could not use of the process of `folder`, in its order."""
+    if paths._whose(folder, paths._uid()) == paths.UNKNOWN:
+        return 'its users'
+    if _said(lambda: paths._state(folder)) in paths.EXITED:
+        return 'a thread of it (its leader ended)'
+    space = _said(lambda: paths._link(os.path.join(folder, 'ns', 'mnt')))
+    if space != mine:
+        return 'ns/mnt %s' % ('another mount namespace' if space.startswith('mnt:') else space)
+    for kind in paths.KINDS:
+        got = _said(lambda: len(list(paths._paths(folder, (kind,)))))
+        if not isinstance(got, int):
+            return '%s %s' % (kind, got)
+    return 'a thread of it'
+
+
+def _reason(pid, name, mine):
+    """One line: what could not be read of an unread process, and what _whose and _login_process
+    decide by. No path it has open, no environment and no command line: a CI log is public."""
+    folder = os.path.join(paths.PROC, str(pid))
+    if not os.path.isdir(folder):
+        return '  reason   pid %d %s  ended since' % (pid, name)
+    flags, parent = paths._flags(folder), paths._ppid(folder)
+    return '  reason   pid %d %s  %s; uids %s; cgroup %s; exec since fork %s; parent %s uids %s' % (
+        pid, name, _unusable(folder, mine), _uids(folder), _said(lambda: paths._cgroup(folder)),
+        '?' if flags is None else 'no' if flags & paths.PF_FORKNOEXEC else 'yes',
+        '?' if parent is None else parent, _uids(os.path.join(paths.PROC, str(parent))))
+
+
+def _mount_lines(text, tree):
+    """The mount holding `tree` and each other one that makes it aliased: one paths.aliased is true
+    of in a table of just the two."""
+    table = [(m, line) for line in text.splitlines() for m in paths.parse_mountinfo(line)]
+    holding = [n for n, (_m, line) in enumerate(table) if not paths.aliased(line, tree)]
+    if not holding:
+        return ['  mounts   no mount holds the tree']
+    best = max(holding, key=lambda n: (len(table[n][0].point), n))
+    others = [n for n in range(len(table)) if n != best and paths.aliased(
+        '\n'.join(table[k][1] for k in sorted((n, best))), tree)]
+    out = ['  mounts   %s %s on %s (%s) %s' % (*table[n][0], what)
+           for n, what in [(best, 'holds the tree')] + [(n, 'aliases it')
+                                                        for n in others[:MOUNTS_SHOWN]]]
+    more = len(others) - MOUNTS_SHOWN
+    return out + (['  mounts   and %d more' % more] if more > 0 else [])
+
+
+def why_not_free(tree, why):
+    """The message for a tree that should be free and is not (`why`: holders.blockers' answer):
+    holders.describe, then the mounts that alias it, then a reason for each unread process."""
+    out = holders.describe(tree, why)
+    try:
+        scan = paths.process_paths()
+        mine = paths._link(os.path.join(paths.PROC, str(paths._pid()), 'ns', 'mnt'))
+    except OSError as e:
+        return '\n'.join(out + ['  reason   a second scan failed: %s' % e])
+    real, added = os.path.realpath(tree), []
+    if paths.aliased(scan.mounts, real):
+        added += _mount_lines(scan.mounts, real)
+    added += [_reason(pid, name, mine) for pid, name in scan.unread[:UNREAD_SHOWN]]
+    if len(scan.unread) > UNREAD_SHOWN:
+        added.append('  reason   and %d more' % (len(scan.unread) - UNREAD_SHOWN))
+    return '\n'.join(out + (added or ['  reason   a second scan found nothing unread or aliased']))
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix='kit-held-tree-')
@@ -586,6 +667,58 @@ class Describe(Base):
         self.assertIn('scanned  4 process(es), 2 of this user unreadable', text)
 
 
+class WhyNotFree(Base):
+    def added(self):
+        """The lines why_not_free puts after holders.describe's."""
+        why = holders.blockers(self.tree)
+        self.assertEqual(why, [(self.whole, holders.UNREAD)])
+        lines, first = why_not_free(self.tree, why).splitlines(), holders.describe(self.tree, why)
+        self.assertEqual(lines[:len(first)], first)
+        return lines[len(first):]
+
+    def test_each_unread_process_gives_its_reason(self):
+        self.proc.add(5, uid=ROOT, comm='daemon')
+        self.proc.add(10, cwd=DENIED, mnt=DENIED, comm='agent', ppid=5,
+                      cgroup='0::/system.slice/a\n')
+        self.proc.add(11, cwd=DENIED, uid=(ME, ROOT, ROOT, ROOT), comm='tool', ppid=99,
+                      flags=paths.PF_FORKNOEXEC)
+        self.proc.add(12, mnt=OTHER_MNT, comm='podman', ppid=5)
+        self.assertEqual(self.added(), [
+            '  reason   pid 10 agent  ns/mnt EACCES; uids 1000/1000/1000/1000; '
+            'cgroup /system.slice/a; exec since fork yes; parent 5 uids 0/0/0/0',
+            '  reason   pid 11 tool  cwd EACCES; uids 1000/0/0/0; '
+            'cgroup ?; exec since fork no; parent 99 uids ENOENT',
+            '  reason   pid 12 podman  ns/mnt another mount namespace; uids 1000/1000/1000/1000; '
+            'cgroup ?; exec since fork yes; parent 5 uids 0/0/0/0'])
+
+    def test_each_way_a_mount_aliases_the_tree_is_named(self):
+        bind, holds = os.path.join(FS_TOP, 'srv-bind'), '%s / on %s (ext4) ' % (DISK, FS_TOP)
+        above = os.path.dirname(self.real)
+        for name, more, top, want in (
+                ('its device again', [(DISK, '/', bind)], FS_TOP,
+                 [holds + 'holds the tree', '%s / on %s (ext4) aliases it' % (DISK, bind)]),
+                ('another device over the holding one', [('8:8', '/', above), ('8:9', '/', FS_TOP)],
+                 FS_TOP, ['8:8 / on %s (ext4) holds the tree' % above,
+                          '8:9 / on %s (ext4) aliases it' % FS_TOP]),
+                ('another device in the tree', [('8:9', '/', self.sub)], FS_TOP,
+                 [holds + 'holds the tree', '8:9 / on %s (ext4) aliases it' % self.sub]),
+                ('none holds it', [], bind, ['no mount holds the tree'])):
+            with self.subTest(name):
+                self.proc.mount(PROC_OPTIONS, more=more, top=top)
+                self.assertEqual(self.added(), ['  mounts   ' + line for line in want])
+
+    def test_many_unread_processes_and_mounts_stay_in_the_line_budget(self):
+        for pid in range(10, 22):
+            self.proc.add(pid, mnt=DENIED, comm='agent%d' % pid)
+        self.proc.mount(PROC_OPTIONS, more=[
+            (DISK, '/', os.path.join(FS_TOP, 'srv-%d' % n)) for n in range(6)])
+        added = self.added()
+        self.assertEqual(len(added), 15)
+        self.assertEqual(added[5], '  mounts   and 2 more')
+        self.assertEqual(sum(line.startswith('  reason   pid ') for line in added), UNREAD_SHOWN)
+        self.assertEqual(added[-1], '  reason   and 4 more')
+
+
 class ProcessCwds(Base):
     def test_the_scan_reads_proc_on_linux(self):
         self.proc.add(10, cwd=self.sub, comm='bash')
@@ -643,7 +776,9 @@ class Live(unittest.TestCase):
     def test_a_tree_nothing_uses_is_free(self):
         # on stock systemd this login's manager, its (sd-pam) and sshd-session are refused to
         # this user; they are not holders (paths._login_process)
-        self.assertEqual(holders.blockers(self.tree), [])
+        why = holders.blockers(self.tree)
+        if why:
+            self.fail('not free:\n' + why_not_free(self.tree, why))
 
     def test_a_not_dumpable_process_standing_in_the_tree_is_unread(self):
         # as an agent host that marks itself not dumpable shows: none of its links can be read

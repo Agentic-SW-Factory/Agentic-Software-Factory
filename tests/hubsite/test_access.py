@@ -14,7 +14,6 @@ import hmac
 import http.client
 import http.server
 import io
-import json
 import socket
 import socketserver
 import ssl
@@ -1583,12 +1582,13 @@ class FetchKeysTest(unittest.TestCase):
                 self.assertEqual((len(response.asked), response.closed), (2 if good else 0, True))
 
     def test_a_document_nested_too_deep_to_parse_is_a_failure(self):
-        """The cap leaves room for nesting the parser gives up on: that is a refusal too."""
-        deep = b'{"keys":' + b'[' * 100000 + b']' * 100000 + b'}'
-        self.assertLess(len(deep), access.MAX_KEYS_DOC)
-        with self.assertRaises(RecursionError):
-            json.loads(deep)
-        self.fails(Response(deep), 'not JSON')
+        """The parser gives up on deep nesting with RecursionError, no ValueError: that is a
+        refusal too. At what depth is the interpreter's and the stack's: the parse is a double."""
+        body = K.compact(K.document(A))
+        parser = mock.Mock(loads=mock.Mock(side_effect=RecursionError))
+        with mock.patch.object(access, 'json', parser):
+            self.fails(Response(body), 'not JSON')
+        parser.loads.assert_called_once()
 
     def test_a_bad_team_sends_nothing(self):
         for team in ('', 'a.b', 'example.invalid/x', K.TEAM + '@example.invalid', None):
