@@ -229,13 +229,17 @@ const all = () => { const out = []; const walk = n => { for (const c of n.childr
 """
 
 HARNESS = r"""
+const { writeFileSync } = require("fs"), { inspect } = require("util");
+// Write `text` to file descriptor `fd` whole, then exit with `code`. process.stdout and process.stderr write to a
+// pipe later on POSIX, and an exit drops what is left; this write is done, or has thrown, before the exit.
+const end = (fd, text, code) => { writeFileSync(fd, text + "\n"); process.exit(code); };
 (async () => {
   globalThis.location = { hash: OPTS.hash || "" };
   hist.push(location.hash);
   server.snap = OPTS.snap;
   build(MARKUP);
   created.length = 0;                     // from here on, every element is one the script made
-  process.on("unhandledRejection", e => { console.error("unhandled", e); process.exit(1); });
+  process.on("unhandledRejection", e => end(2, "unhandled " + inspect(e), 1));
   // The first start runs each file as a global script, as the browser does. A reload in the same run cannot clear the
   // global scope, so it runs the files again as one function's body: a fresh scope with the same sharing.
   let started = false;
@@ -246,9 +250,8 @@ HARNESS = r"""
     started = true; await settle();
   };
   const out = await (async () => { BODY })();
-  // A write to a pipe is asynchronous on POSIX, and an exit drops what is still unwritten: exit once it is through.
-  process.stdout.write(JSON.stringify(out === undefined ? null : out) + "\n", () => process.exit(0));
-})().catch(e => { process.stderr.write(require("util").inspect(e) + "\n", () => process.exit(1)); });
+  end(1, JSON.stringify(out === undefined ? null : out), 0);
+})().catch(e => end(2, inspect(e), 1));
 }
 """
 

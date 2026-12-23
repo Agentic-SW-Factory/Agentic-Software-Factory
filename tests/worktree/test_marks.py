@@ -340,8 +340,8 @@ class Load(unittest.TestCase):
                 self.assertIn(words, why)
 
     def test_a_file_nested_too_deep_to_parse_is_unreadable(self):
-        """At what depth the parser gives up is the interpreter's and the stack's, so the parse is
-        a double."""
+        """The depth at which json.loads raises RecursionError differs by Python build and stack
+        size, so a mock raises it here."""
         marks.save(self.path, [GOOD])
         parser = mock.Mock(loads=mock.Mock(side_effect=RecursionError))
         with mock.patch.object(marks, 'json', parser):

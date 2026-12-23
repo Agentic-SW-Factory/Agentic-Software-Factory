@@ -1582,8 +1582,8 @@ class FetchKeysTest(unittest.TestCase):
                 self.assertEqual((len(response.asked), response.closed), (2 if good else 0, True))
 
     def test_a_document_nested_too_deep_to_parse_is_a_failure(self):
-        """The parser gives up on deep nesting with RecursionError, no ValueError: that is a
-        refusal too. At what depth is the interpreter's and the stack's: the parse is a double."""
+        """json.loads raises RecursionError, not ValueError, for a document nested too deep. The
+        depth that takes differs by Python build and stack size, so a mock raises it here."""
         body = K.compact(K.document(A))
         parser = mock.Mock(loads=mock.Mock(side_effect=RecursionError))
         with mock.patch.object(access, 'json', parser):

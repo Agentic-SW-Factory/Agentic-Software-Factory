@@ -179,9 +179,21 @@ def _uids(folder):
 
 
 def _unusable(folder, mine):
-    """The first thing process_paths could not use of the process of `folder`, in its order."""
-    if paths._whose(folder, paths._uid()) == paths.UNKNOWN:
-        return 'its users'
+    """The first thing process_paths could not read of the process of `folder`. None when that scan
+    does not count it as unread: read in full, ended, another user's, or this login's own."""
+    me = paths._uid()
+    whose = paths._whose(folder, me)
+    if whose == paths.UNKNOWN:
+        return 'its users cannot be read'
+    if whose != paths.MINE:
+        return None
+    same = paths._same_mounts(folder, mine)
+    if same is None or (same is paths.DENIED and paths._login_process(folder, me)):
+        return None
+    if same:
+        got = paths._process(folder, int(os.path.basename(folder)), paths.KINDS, mine)
+        if got is None or got[1]:
+            return None
     if _said(lambda: paths._state(folder)) in paths.EXITED:
         return 'a thread of it (its leader ended)'
     space = _said(lambda: paths._link(os.path.join(folder, 'ns', 'mnt')))
@@ -202,14 +214,15 @@ def _reason(pid, name, mine):
         return '  reason   pid %d %s  ended since' % (pid, name)
     flags, parent = paths._flags(folder), paths._ppid(folder)
     return '  reason   pid %d %s  %s; uids %s; cgroup %s; exec since fork %s; parent %s uids %s' % (
-        pid, name, _unusable(folder, mine), _uids(folder), _said(lambda: paths._cgroup(folder)),
+        pid, name, _unusable(folder, mine) or 'can be read now', _uids(folder),
+        _said(lambda: paths._cgroup(folder)),
         '?' if flags is None else 'no' if flags & paths.PF_FORKNOEXEC else 'yes',
         '?' if parent is None else parent, _uids(os.path.join(paths.PROC, str(parent))))
 
 
 def _mount_lines(text, tree):
-    """The mount holding `tree` and each other one that makes it aliased: one paths.aliased is true
-    of in a table of just the two."""
+    """One line for the mount that holds `tree`, then one for each mount that aliases it. A mount
+    aliases the tree when paths.aliased says so of a table with only it and the holding mount."""
     table = [(m, line) for line in text.splitlines() for m in paths.parse_mountinfo(line)]
     holding = [n for n, (_m, line) in enumerate(table) if not paths.aliased(line, tree)]
     if not holding:
@@ -251,6 +264,13 @@ class Base(unittest.TestCase):
         os.makedirs(self.sub)
         self.proc = FakeProc(self)
         self.whole = os.path.abspath(self.tree)
+
+    def reasons_match_the_scan(self):
+        """_unusable gives a reason for exactly the processes the scan calls unread."""
+        unread = {pid for pid, _name in paths.process_paths().unread}
+        for pid in map(int, filter(str.isdigit, os.listdir(self.proc.root))):
+            why = _unusable(os.path.join(self.proc.root, str(pid)), MNT)
+            self.assertEqual(bool(why), pid in unread, 'pid %d: %s' % (pid, why))
 
 
 class Blockers(Base):
@@ -330,6 +350,7 @@ class Blockers(Base):
                 self.proc.reset()
                 make()
                 self.assertEqual(holders.blockers(self.tree), [(self.whole, holders.UNREAD)])
+                self.reasons_match_the_scan()
 
     def test_an_unreadable_process_and_a_holder_are_both_named(self):
         self.proc.add(10, cwd=PermissionError(errno.EACCES, 'Permission denied'))
@@ -616,6 +637,7 @@ class LoginProcesses(Base):
                 self.proc.reset()
                 make()
                 self.assertEqual(holders.blockers(self.tree), [(self.whole, holders.UNREAD)])
+                self.reasons_match_the_scan()
 
 
 class MountOptions(unittest.TestCase):
@@ -690,6 +712,17 @@ class WhyNotFree(Base):
             'cgroup ?; exec since fork no; parent 99 uids ENOENT',
             '  reason   pid 12 podman  ns/mnt another mount namespace; uids 1000/1000/1000/1000; '
             'cgroup ?; exec since fork yes; parent 5 uids 0/0/0/0'])
+
+    def test_a_process_the_scan_does_not_call_unread_gets_no_reason(self):
+        self.proc.add(5, uid=ROOT, cwd=DENIED, mnt=DENIED)              # another user's
+        self.proc.add(10, tasks={11: {}})                               # read in full
+        self.proc.add(20, cwd=DENIED, mnt=DENIED, cgroup=manager(ME))   # this login's own
+        self.proc.add(21, cwd=DENIED, mnt=DENIED, ppid=5, flags=FORKNOEXEC)
+        self.proc.add(30, cwd=None, mnt=None, state='Z')                # ended
+        self.proc.add(31, cwd=None, mnt=None, state='Z', tasks={32: {}})    # its thread read in full
+        self.proc.add(40, cwd=DENIED)                                   # unread, beside them
+        self.assertEqual(paths.process_paths().unread, [(40, 'python3')])
+        self.reasons_match_the_scan()
 
     def test_each_way_a_mount_aliases_the_tree_is_named(self):
         bind, holds = os.path.join(FS_TOP, 'srv-bind'), '%s / on %s (ext4) ' % (DISK, FS_TOP)
