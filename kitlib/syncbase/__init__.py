@@ -379,10 +379,11 @@ def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sl
         if gitrefs.bad_rev(name):
             return done(USAGE, '%s: refused: %s' % (TOOL, gitrefs.bad_rev(name)))
     owner_base = kconfig.work_base(cfg)
+    main = cfg.main_branch  # never a sibling, staging or not (no verdict lands main itself)
     sibling = None          # the tip of a reviewed sibling branch: merged with no fetch
-    if base not in (owner_base, cfg.main_branch):
+    if base not in (owner_base, main):
         tip0 = gitrefs.resolve(target, top, known=True)[0]
-        if tip0 and reviewed_sibling(top, base, tip0, owner_base, cfg.main_branch) is None:
+        if tip0 and reviewed_sibling(top, base, tip0, owner_base, main) is None:
             sibling = tip0
             lines.append('note      %s is reviewed at %s (its verdict is queued there): merged '
                          'from the local branch, with no fetch' % (base, tip0[:7]))

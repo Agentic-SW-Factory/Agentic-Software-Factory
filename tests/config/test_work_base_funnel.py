@@ -44,7 +44,9 @@ ALLOWED = {
         (1, 'a main bundles nothing: the main branch and the code main (the work base) both'),
     'kitlib/backlog/pull_branch.py:main_branches':
         (1, "a pull may not record the store's main branch (a published branch name)"),
-    'kitlib/commit/run.py:_commit': (1, LANDER_MAIN + ' (main_checkout_error)'),
+    'kitlib/commit/run.py:_commit':
+        (2, LANDER_MAIN + ' (main_checkout_error); a reviewed sibling is never the main branch '
+            '(synced_reviewed)'),
     'kitlib/dailyfull/promote.py:main_of':
         (1, 'the branch a promotion moves and the one the staging setting is read from: main '
             'itself, never the work base'),
@@ -102,6 +104,9 @@ ALLOWED = {
     'kitlib/records/landing.py:describe':
         (1, "the lock record's main_branch field: the base the landing holds, already chosen"),
     'kitlib/staging/advance.py:Mover._based': (1, PROMOTED),
+    'kitlib/syncbase/__init__.py:sync':
+        (1, 'a reviewed sibling is never the main branch, staging or not; the work base is '
+            'excluded apart'),
     'kitlib/syncbase/__init__.py:turn_on_base':
         (1, 'the staging turn-on fallback: pushedness is judged against <remote>/<main> while '
             'main turns no staging on (kitlib.config.work_base_ref)'),

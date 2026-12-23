@@ -88,5 +88,36 @@ class ReviewedSibling(SyncCase):
         self.assertIsNone(syncbase.reviewed_sibling(self.repo, SIB, tip, self.BASE, self.BASE))
 
 
+class StagingOn(ReviewedSibling):
+    """With a staging branch the work base is `staging`, not master: master is still never a
+    sibling, whatever verdict names it, and a real sibling still merges."""
+    CONFIG = dict(SyncCase.CONFIG, staging={'branch': 'staging'})
+
+    def test_main_is_never_a_sibling_and_a_real_sibling_still_merges(self):
+        pushed = self.head()
+        self.git('branch', 'staging', pushed)
+        self.git('push', '-q', 'origin', 'staging')
+        unpushed = self.add_commit('docs/m.md', 'm\n', 'unpushed main work')    # on master
+        self.queue(unpushed, branch=self.BASE)
+        self.assertEqual(syncbase.reviewed_sibling(self.repo, self.BASE, unpushed, 'staging',
+                                                   self.BASE),
+                         '%s is the base, not a sibling' % self.BASE)
+        self.git('switch', '-q', '-c', 'integ', pushed)
+        done = self.sync(unpushed, base=self.BASE)
+        self.assertNotEqual(done.code, syncbase.OK, self.out(done))
+        self.assertNotIn('is reviewed at', self.out(done))
+        self.assertFalse(self.merged(unpushed))
+        self.assertEqual(self.head(), pushed)
+        self.git('switch', '-q', '-c', SIB, pushed)
+        tip = self.add_commit('docs/sib.md', 'sib\n', 'sibling work')
+        self.git('switch', '-q', 'integ')
+        self.queue(tip)
+        done = self.sync(tip, base=SIB)
+        self.assertEqual(done.code, syncbase.OK, self.out(done))
+        self.assertIn('note      %s is reviewed at %s' % (SIB, tip[:7]), self.out(done))
+        self.assertEqual(self.git('log', '-1', '--format=%(trailers:key=Merged-reviewed,valueonly)'),
+                         '%s %s' % (SIB, tip))
+
+
 if __name__ == '__main__':
     unittest.main()
