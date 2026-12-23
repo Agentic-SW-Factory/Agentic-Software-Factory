@@ -49,6 +49,7 @@ PICK_LIMIT = 95          # pick-account's default
 FRACTION = re.compile(r'\.\d{7,}')   # PowerShell ToString('o') writes 7 fraction digits
 TIMEOUT = 300
 TIMED_OUT = 'claude ran past %d s'   # Runner.run's text when it timed out (not an OSError's)
+NO_RESULT = 'the CLI ended with no exit code read'   # Runner.run's text for a console start's lost exit code
 INSTALLED = ('plugins', 'installed_plugins.json')   # Claude Code's install record, in an account folder
 KNOWN_MARKETPLACES = ('plugins', 'known_marketplaces.json')   # its marketplaces, in an account folder
 USER_SCOPE = 'user'
@@ -598,11 +599,18 @@ class Runner(object):
     def available(self):
         return bool(self.claude)
 
-    def run(self, args, folder, cwd=None):
+    def run(self, args, folder, cwd=None, console_dir=None):
         """(rc, output text); rc None when claude could not start or ran past the timeout. cwd: the
-        folder it runs in (None: this process's)."""
+        folder it runs in (None: this process's). `console_dir` set: claude runs in a terminal of
+        its own (kitlib.proc.job.run_in_console, its result file in that folder), nothing is read
+        from it, and the text is '' (NO_RESULT when its exit code was lost)."""
+        argv = [self.claude] + list(args)
+        env = env_for(folder, self.home, self.environ)
         try:
-            r = self.run_proc([self.claude] + list(args), env=env_for(folder, self.home, self.environ),
+            if console_dir is not None:
+                rc = job.run_in_console(argv, self.timeout, console_dir, env=env, cwd=cwd)
+                return (None, NO_RESULT) if rc is None else (rc, '')
+            r = self.run_proc(argv, env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=self.timeout, cwd=cwd,
                               creationflags=job.no_window_flags(0))

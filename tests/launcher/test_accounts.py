@@ -64,6 +64,28 @@ class RunnerRun(unittest.TestCase):
         self.assertEqual(kw['env'], {'KEEP': 'x', A.CONFIG_DIR_ENV: other})
         self.assertEqual(kw2['env'], {'KEEP': 'x'})
 
+    def test_a_console_dir_runs_it_in_a_console_and_reads_no_text(self):
+        import subprocess
+        from kitlib.proc import job
+        calls = []
+        answers = [3, None, subprocess.TimeoutExpired('claude', 300), OSError('no python')]
+
+        def console(argv, timeout, folder, env=None, cwd=None):
+            calls.append((argv, timeout, folder, env, cwd))
+            a = answers.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return a
+        runner = A.Runner(home='H', claude='claude', run_proc=None, environ={'KEEP': 'x'})
+        with mock.patch.object(job, 'run_in_console', console):
+            got = [runner.run(['--cloud', 't'], os.path.join('H', 'acct2'), cwd='W', console_dir='T')
+                   for _ in range(4)]
+        self.assertEqual(got[:3], [(3, ''), (None, A.NO_RESULT), (None, A.TIMED_OUT % A.TIMEOUT)])
+        self.assertEqual(got[3][0], None)
+        self.assertIn('no python', got[3][1])
+        self.assertEqual(calls[0], (['claude', '--cloud', 't'], A.TIMEOUT, 'T',
+                                    {'KEEP': 'x', A.CONFIG_DIR_ENV: os.path.join('H', 'acct2')}, 'W'))
+
 
 class SignedIn(unittest.TestCase):
     """The login read from .credentials.json, never the file's presence alone."""
