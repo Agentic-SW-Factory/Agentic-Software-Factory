@@ -44,6 +44,7 @@ class NativeChannelTests(unittest.TestCase):
         self.native_stop=threading.Event()
         self.native_frames=[]
         self.native_accepts=0
+        self.native_second=threading.Event()
         self.native_errors=[]
         self.native_thread=threading.Thread(target=self.native_loop,daemon=True)
         self.native_thread.start()
@@ -71,6 +72,7 @@ class NativeChannelTests(unittest.TestCase):
                 self.native_errors.append(error.code)
                 return
             self.native_accepts+=1
+            if self.native_accepts>=2:self.native_second.set()
             end=time.monotonic()+2
             while time.monotonic()<end and not self.native_stop.is_set():
                 available=w.DWORD()
@@ -139,6 +141,7 @@ class NativeChannelTests(unittest.TestCase):
         self.assertNotEqual(native.host_pid,channel.target.pid)
         with self.assertRaises(FrozenInstanceError):channel.executable=Path('fake.exe')
         self.assertNotIn(self.native_name,repr(channel))
+        self.assertTrue(self.native_second.wait(10))
         self.assertGreaterEqual(self.native_accepts,2)  # Frontend capture and broker revalidation.
 
     def test_repeated_requests_keep_channel_identity_and_mcp_session_stable(self):
