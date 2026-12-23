@@ -88,7 +88,9 @@ class RunInConsole(unittest.TestCase):
         self.assertEqual(os.path.dirname(path), self.folder)
         self.assertEqual(carried, self.ARGV)
         self.assertEqual(timeout, 300)
-        self.assertEqual(kw['creationflags'], 0x10)     # a new console, and no other bit
+        # 0x10 is CREATE_NEW_CONSOLE, the one the HAZARD_EXEMPT row for new_console_start covers
+        # (tests/proc/test_spawn_sites.py); a literal here keeps this test out of the hazard scan
+        self.assertEqual(kw['creationflags'], 0x10)
         self.assertTrue(kw['startupinfo'].dwFlags & sp.STARTF_USESHOWWINDOW)
         self.assertEqual(kw['startupinfo'].wShowWindow, 7)
         self.assertEqual((kw['env'], kw['cwd']), ({'E': '1'}, 'W'))
@@ -122,6 +124,18 @@ class RunInConsole(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.run_it()
         self.assertEqual((self.seen, os.listdir(self.folder)), ([], []))
+
+    def test_the_wrapper_runs_the_argv_in_its_file_and_writes_the_exit_code_back(self):
+        from kitlib.platform.windows import console as wincon
+        path = os.path.join(self.folder, 'result.json')
+        with open(path, 'w', encoding='ascii') as f:
+            f.write(json.dumps({'argv': [sys.executable, '-I', '-c', 'import sys; sys.exit(3)']}))
+        done = subprocess.run([sys.executable, '-I', '-c', wincon.WRAPPER, path], timeout=60,
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(path, encoding='ascii') as f:
+            self.assertEqual(json.loads(f.read()), {'rc': 3})
 
     def test_the_wrapper_holds_no_double_quote_and_no_backslash(self):
         from kitlib.platform.windows import console as wincon

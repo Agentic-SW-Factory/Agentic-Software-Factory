@@ -75,6 +75,15 @@ class CloudRunnerTest(unittest.TestCase):
         self.assertEqual(self.runs, [(['--cloud', 'p'], 'acct', 'wt', self.temp, True),
                                      (['--version'], 'acct', None, None, False)])
 
+    def test_no_kit_temp_folder_is_refused_with_nothing_started(self):
+        from kitlib.launcher.settings import LaunchError
+        a, _ = self.runner()
+        with a, mock.patch.object(hostmod.kuser, 'work_temp', side_effect=RuntimeError('no home')):
+            h = hostmod.Host(home=self.root, environ={})
+            with self.assertRaisesRegex(LaunchError, r'No kit temp folder .*no home.*nothing was started'):
+                h.cloud(['--cloud', 'p'], 'acct', 'wt', {})
+        self.assertEqual(self.runs, [])
+
     def test_no_claude_on_path_is_refused_for_both(self):
         from kitlib.launcher.settings import LaunchError
         a, b = self.runner(available=False)
