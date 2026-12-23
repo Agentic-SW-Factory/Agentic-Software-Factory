@@ -19,6 +19,7 @@ kills a setsid tree through its pid 1, ends with its owner or its starter, spare
 refuses a forged ready line. Every scope a test makes is named
 `pmkit-containment-...-<this pid>-...` and is checked gone after each test."""
 import ast
+import errno
 import importlib
 import os
 import shutil
@@ -107,6 +108,23 @@ class KillPath(unittest.TestCase):
                 with self.assertRaisesRegex(jobmod().JobError, 'refused to kill'):
                     bare(c.ScopeJob, **attrs)._kill_all()
                 write.assert_not_called()
+
+    def test_pids_is_empty_for_a_gone_or_dying_cgroup_and_raises_for_other_errors(self):
+        c = contain()
+        job = bare(c.ScopeJob, cg=TOP, name=None, parent=None)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(c, 'cg_dir', return_value=tmp):
+            for no in (errno.ENODEV, errno.ENOENT):
+                with self.subTest(errno=no), mock.patch.object(c, '_read', side_effect=OSError(no, 'x')):
+                    try:
+                        got = job.pids()
+                    except OSError as e:
+                        got = e
+                    self.assertEqual(got, [])
+            for no in (errno.EACCES, errno.EIO):
+                with self.subTest(errno=no), mock.patch.object(c, '_read', side_effect=OSError(no, 'x')):
+                    with self.assertRaises(OSError):
+                        job.pids()
 
     def test_a_job_with_no_cgroup_kills_nothing(self):
         c = contain()
