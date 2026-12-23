@@ -1013,7 +1013,9 @@ class ScopeJob(Job):
             dirs[:] = [x for x in dirs if x != WATCH_LEAF]
             try:
                 text = _read(root + '/cgroup.procs')
-            except FileNotFoundError:
+            except OSError as e:
+                if e.errno not in (errno.ENOENT, errno.ENODEV):     # ENODEV: a dying cgroup
+                    raise
                 continue
             out.extend(int(x) for x in text.split())
         return [p for p in out if p != self.wd]
