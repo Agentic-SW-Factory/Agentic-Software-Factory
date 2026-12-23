@@ -39,8 +39,13 @@ it was and is proved with the existing Windows suite.
     moves to 26.04, whose systemd changes `systemctl --user`), with `continue-on-error: true`.
     Before the same three steps it sets up python3.14 (`actions/setup-python`), runs the
     delegation root step (docs/machine-setup.md "Linux", step 2) under sudo with the stock
-    `/usr/bin/python3`, keeps the runner user lingering, restarts its user manager so the
-    delegation takes, and installs tmux. Its first run on main is judged against the `linux`
+    `/usr/bin/python3`, and installs tmux. The three steps run as an account the setup makes,
+    `kitci`, in its own copy of the checkout: the image keeps a `sudo` of the runner user
+    running, which the holders scan cannot read, so as the runner user every worktree removal
+    refuses; to `kitci` it is another user's process. The setup makes `kitci` the kit user and
+    keeps it lingering, and restarts its user manager to wait until that is up. The steps reach
+    `kitci` through the job's default shell, a wrapper the setup writes that passes only named
+    environment variables. Its first run on main is judged against the `linux`
     job of that run: the same containment tier, "leftovers: none", and the same test count or
     each difference named by its skip reason. Only then does the self-hosted job go. Red
     proof: the red run above (the ratchet step is unchanged).
