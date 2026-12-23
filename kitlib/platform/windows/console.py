@@ -58,11 +58,24 @@ SHOW_MIN_NO_ACTIVE = 7                  # SW_SHOWMINNOACTIVE: minimized, never f
 
 # The console start's wrapper (kitlib.proc.job.run_in_console): conhost drops its child's exit code
 # (measured), so this runs argv on conhost's console, reading {"argv": [...]} from the file named by
-# its one argument and writing {"rc": n} back there. It holds no double quote and no backslash, so
-# no command-line quoting can touch it; the argv is quoted once, by its own subprocess.call.
-WRAPPER = ("import json,subprocess,sys; p=sys.argv[1]; "
-           "a=json.load(open(p,encoding='ascii'))['argv']; r=subprocess.call(a); "
-           "f=open(p,'w',encoding='ascii'); f.write(json.dumps({'rc':r})); f.close()")
+# its one argument and writing {"rc": n} back there, or {"error": text} when argv could not start.
+# Only the start is inside the try: a failure after it leaves the argv in the file, never an
+# "error" for a child that ran. It holds no double quote and no backslash, so no command-line
+# quoting can touch it (conhost passes its newlines on: measured); the argv is quoted once, by its
+# own subprocess.Popen.
+WRAPPER = '''import json, subprocess, sys
+p = sys.argv[1]
+with open(p, encoding='ascii') as f:
+    a = json.load(f)['argv']
+try:
+    c = subprocess.Popen(a)
+except OSError as e:
+    r = {'error': str(e)}
+else:
+    r = {'rc': c.wait()}
+with open(p, 'w', encoding='ascii') as f:
+    f.write(json.dumps(r))
+'''
 
 ALLOC_CONSOLE_MODE_NO_WINDOW = 2        # ALLOC_CONSOLE_MODE
 ALLOC_CONSOLE_RESULT_NEW = 1            # ALLOC_CONSOLE_RESULT: 0 none, 1 new, 2 existing

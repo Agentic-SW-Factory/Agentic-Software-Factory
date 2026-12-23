@@ -99,7 +99,8 @@ class RunInConsole(unittest.TestCase):
 
     @windows_only('the conhost start is Windows only')
     def test_no_exit_code_in_the_file_is_none(self):
-        for write in ('', None, '{"rc": true}', '[]'):    # emptied, the wrapper killed, not an exit code
+        # emptied, the wrapper killed, not an exit code, a write cut short, not a start's error text
+        for write in ('', None, '{"rc": true}', '[]', '{"rc": 7', '{"error": "[WinErr', '{"error": 5}'):
             with self.subTest(write=write):
                 self.assertIsNone(self.run_it(write=write))
                 self.assertEqual(os.listdir(self.folder), [])
@@ -136,6 +137,21 @@ class RunInConsole(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         with open(path, encoding='ascii') as f:
             self.assertEqual(json.loads(f.read()), {'rc': 3})
+
+    @windows_only('the conhost start is Windows only')
+    def test_a_child_that_could_not_start_is_an_oserror_with_its_cause(self):
+        def run_short(argv, timeout, grace, **kw):      # the real wrapper, with no conhost and no window
+            done = subprocess.run(argv[1:], timeout=60, stdin=subprocess.DEVNULL, capture_output=True,
+                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            return done.returncode, None, None
+        too_long = [sys.executable, '-c', 'pass #' + 'x' * 40000]       # past CreateProcess's limit
+        missing = [os.path.join(self.folder, 'no-such.exe')]
+        for argv, cause in ((too_long, 'WinError 206'), (missing, 'WinError 2]')):
+            with self.subTest(cause=cause), mock.patch.object(jobs, 'run_short', run_short):
+                with self.assertRaises(OSError) as e:
+                    jobs.run_in_console(argv, 60, self.folder)
+                self.assertIn(cause, str(e.exception))
+                self.assertEqual(os.listdir(self.folder), [])
 
     def test_the_wrapper_holds_no_double_quote_and_no_backslash(self):
         from kitlib.platform.windows import console as wincon

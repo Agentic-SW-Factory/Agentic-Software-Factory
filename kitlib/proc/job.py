@@ -132,16 +132,17 @@ CONSOLE_GRACE = 1   # seconds the console start's tree has after end_and_wait (r
 
 def run_in_console(argv, timeout, folder, env=None, cwd=None):
     """argv's exit code, argv run in a terminal of its own with no std handle redirected (a CLI that
-    refuses to run without an interactive terminal); None when it ended with no exit code read.
-    Run through run_short: its whole tree is ended past `timeout` and TimeoutExpired raised;
-    OSError when it cannot start.
+    refuses to run without an interactive terminal); None when it ended with no exit code read, so
+    argv may have run. Run through run_short: its whole tree is ended past `timeout` and
+    TimeoutExpired raised. OSError, with the cause, only when argv did not start.
 
     Windows: conhost (which honours the minimized, unfocused show flag where Windows Terminal is
     the default terminal) runs kitlib.platform.windows.console's WRAPPER under the console python,
     and the wrapper runs argv on conhost's console. conhost drops its child's exit code, so argv
     and the exit code travel in one result file, made per call in `folder` (the caller's: this
-    reads no config) and deleted on every exit; a file with no exit code in it (the window closed
-    by hand, the wrapper killed) gives None. Off Windows argv inherits this process's std handles,
+    reads no config) and deleted on every exit. A start that failed comes back there as its error
+    text and is raised as an OSError; a file with neither (the window closed by hand, the wrapper
+    killed at any point, a write cut short, which is no whole JSON object) gives None. Off Windows argv inherits this process's std handles,
     and `folder` is unused."""
     if kitlib.platform.NAME != 'windows':
         return run_short(list(argv), timeout, CONSOLE_GRACE, env=env, cwd=cwd)[0]
@@ -161,9 +162,12 @@ def run_in_console(argv, timeout, folder, env=None, cwd=None):
                   creationflags=flags, startupinfo=startup)
         try:
             with open(path, encoding='ascii') as f:
-                rc = json.loads(f.read()).get('rc')
+                got = json.loads(f.read())
+            rc, error = got.get('rc'), got.get('error')
         except (OSError, ValueError, AttributeError):
             return None
+        if isinstance(error, str):
+            raise OSError(error)
         return rc if isinstance(rc, int) and not isinstance(rc, bool) else None
     finally:
         try:
