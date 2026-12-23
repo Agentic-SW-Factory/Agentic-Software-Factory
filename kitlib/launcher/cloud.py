@@ -143,4 +143,4 @@ def start(settings, host, worktree, brief, account='auto', name=None, force=Fals
         raise LaunchError('The --cloud start exited %d. Nothing was started. Its message showed in its own '
                           'window, which closed: on Windows it is not kept.' % rc)
     return out + ['Started the cloud session %s on %s at %s (account %s). Its id and link showed in its own '
-                  'window: find it by name in ListAgents or claude.ai/code.' % (name, branch, sha, acct)]
+                  'window: find it by name in ListAgents or the cloud sessions list.' % (name, branch, sha, acct)]
