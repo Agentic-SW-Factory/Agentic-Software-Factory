@@ -24,7 +24,7 @@ A pin-bump record (ref `pin-bump ...`, `<kit>/docs/pin-bump.md`): weak-worker, b
 - test-runner: runs test tiers in a worktree; PASS/FAIL plus failing lines. A pass/fail check whose log nobody needs: the cheapest role the profile lists (none: the worker).
 - helper: dispatched by deep-worker and topic sessions only, for bulk menial reads and mechanical bulk writes.
 - consultant: a long-lived session per repository (`consultant-<repo>` in your session list): engineering questions go there, never to the owner.
-- Creative specialty skills (`specialty-tech-art`, `specialty-3d-assets`, `specialty-rigging`, `specialty-sound`): a worker type, `creative.md` beside the dispatch skill.
+- Creative specialty skills, the art critic's aside: a worker type; which skill, and its minimum, are in `creative.md` beside the dispatch skill.
 
 ## Tier rules
 

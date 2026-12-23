@@ -68,8 +68,7 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 `pm-kit-creative`, installed from the same export and marketplace (docs/content.md "Packs"); a
 repository's `.kit.json` `packs.creative: false` starts its launched sessions without it.
 
-- **Skills** (placed under the pack root by the export, from the pack repository's `content/packs/creative/skills/`, laid over the kit): specialty-3d-assets,
-  specialty-art-critique, specialty-rigging, specialty-sound, specialty-tech-art.
+- **Skills**: every skill folder of the pack repository's `content/packs/creative/skills/`, laid over the kit and placed under the pack root by the export.
 - **Blender MCP server** (`mcp/blender_server.py`, the pack repository's docs/blender-mcp.md).
 - **Knowledge** (`knowledge/asset-generation`, from the pack repository): README, BEST_PRACTICES,
   MODELS and LIBRARY.
