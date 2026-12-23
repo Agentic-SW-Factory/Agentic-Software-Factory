@@ -51,7 +51,7 @@ Read from skill `coordinator-dispatch`, "The brief".
 - Creative library (knowledge/asset-generation/LIBRARY.md, pm-kit-creative). The brief names the library
   folder and category (path unknown: skip this block, say so). The builder reads that category's session
   records (dated notes; the rules for making art are the pack's lessons tree, which wins), searches entries
-  before generating, then adds what it keeps: entries, one session record. No data root: read only; follows LIBRARY.md's "Lessons" fall-back.
+  before generating, then adds what it keeps, with entries, and one session record. No data root: read only; follows LIBRARY.md's "Lessons" fall-back.
 - A category improves by the Art team flow above, run per area, with the flat-round stop and the
   consultant's best-round gate unchanged; the category's final round goes to the owner to judge
   ("until satisfied"), and its slice record notes "satisfied" and the date. One slice record per
