@@ -1,7 +1,7 @@
 """The refusals a landing makes before its merge (docs/gate-landing.md "Landing", steps 2 to
 4; docs/gate-landing-policy.md): the pair and tip checks, the tip's gate record, the selected
-gate's advice, the strict paths, the gate config, the queued verdict and its review, the scope
-check and the owner-only paths. The mixin Checks of kitlib.landing.lander.Lander: it holds no
+gate's advice, the strict paths, the gate config, the queued verdict and its review, the review
+of each sibling a branch merged (merged_check), the scope check and the owner-only paths. The mixin Checks of kitlib.landing.lander.Lander: it holds no
 state of its own; every attribute is Lander.__init__'s.
 """
 
@@ -189,7 +189,7 @@ class Checks(object):
             if why:
                 return why
         return (self.tip_gate_check() or self.strict_check() or self.config_check()
-                or self.verdict_check())
+                or self.verdict_check() or self.merged_check())
 
     def tip_gate_check(self):
         """A locked check (docs/gate-landing.md "Landing"): every branch tip has a gate-OK record for
@@ -391,11 +391,10 @@ class Checks(object):
                 self.base_branch, self.expect_main[:10], why)
         hits = {}
         for b, t in self.pairs:
-            mb, why = refs.merge_base(self.expect_main, t, self.root)
-            changed, why2 = runner.changed_between(self.root, mb, t) if mb else (None, why)
+            changed, why = self.branch_paths(t)
             if changed is None:
                 return None, 'git cannot list the paths of %s to check strict paths: %s' % (
-                    b, why2 or why or 'no common commit with %s' % self.expect_main[:10])
+                    b, why)
             found = [p for p in changed if S._match(p, globs)]
             if found:
                 hits[b] = found
@@ -422,9 +421,10 @@ class Checks(object):
             return ('%s: a branch that changes a strict path lands alone, never in a batch'
                     % self.strict_says(b))
         (b, t), = self.pairs
-        why = self.review_refusal(b, t, strict=True)
+        why, entry, facts = self.review_refusal(b, t, strict=True)
         if why:
             return '%s: %s' % (self.strict_says(b), why)
+        self.strict_review, self.strict_carry = entry, facts
         return None
 
     def branch_paths(self, t):
@@ -475,7 +475,7 @@ class Checks(object):
         for b, t in self.pairs:
             if b in self.strict_hits:       # strict_check passed it, tier rule and all
                 continue
-            why = self.review_refusal(b, t, strict=False)
+            why = self.review_refusal(b, t, strict=False)[0]
             if why:
                 return '%s: %s' % (b, why)
         return None
@@ -487,31 +487,21 @@ class Checks(object):
             b, ', '.join(hits[:STRICT_SHOWN]), ' and %d more' % more if more > 0 else '')
 
     def review_refusal(self, b, t, strict):
-        """None when the verdict queued for branch `b` lets its tip `t` land; else why not. Every
-        landing: an entry that can be used, queued (not marked failed), at `t`, its reviewer not
-        the author (verdicts.is_author). A carried entry (verdicts.carry) lands only when
-        kitlib.landing.carry.check passes again, from the commit reviewed to `t` against
-        self.expect_main. The tier rule (verdicts.tier_why: a strong-tier reviewer, whoever built
-        the branch) holds for a High-risk entry and for `strict` (a branch that changes a strict
-        path), which also sets self.strict_review to the entry and self.strict_carry to the carry's
-        facts, which strict_escalate reports."""
+        """`(why, entry, carry facts)`: why None when the verdict queued for branch `b` lets its
+        tip `t` land, with the entry and, for a carried one, the carry's facts; else why not, with
+        None, None. Every landing: an entry that can be used, queued (not marked failed), at `t`
+        (verdict_entry.queued_at), its reviewer not the author (verdicts.is_author). A carried
+        entry (verdicts.carry) lands only when kitlib.landing.carry.check passes again, from the
+        commit reviewed to `t` against self.expect_main. The tier rule (verdicts.tier_why: a
+        strong-tier reviewer, whoever built the branch) holds for a High-risk entry and for
+        `strict` (a branch that changes a strict path). strict_check keeps the entry and the
+        facts for strict_escalate's report; merged_check judges a merged sibling's tip by it."""
         common, why = repo.common_dir(self.root)
         if not common:
-            return 'its verdict queue cannot be found: %s' % (why or 'no git common dir')
-        try:
-            entry = verdict_entry.load(verdict_entry.entry_path(common, b), b)
-        except verdict_entry.VerdictError as e:
-            return 'its verdict entry cannot be used: %s' % e
-        if entry is None:
-            return ('it lands only with a queued verdict (tools/verdict.py add), and none is '
-                    'queued for it')
-        if entry['state'] != verdict_entry.QUEUED:
-            return ('its verdict entry is marked %s (%s): queue it again with tools/verdict.py '
-                    'add' % (entry['state'], entry['last_result'] or 'no reason given'))
-        if entry['tip'].lower() != t.lower():
-            return ('the verdict was given at %s, and the branch is at %s: review and queue the '
-                    'tip, or carry the verdict (tools/verdict.py carry) when a main sync is all '
-                    'that changed' % (entry['tip'][:10], t[:10]))
+            return 'its verdict queue cannot be found: %s' % (why or 'no git common dir'), None, None
+        entry, why = verdict_entry.queued_at(common, b, t)
+        if why:
+            return why, None, None
         facts = None
         if verdict_entry.CARRIED in entry:
             # Never the stored facts: the carry is checked again here, against the base this
@@ -522,16 +512,78 @@ class Checks(object):
             if facts is None:
                 return ('the verdict was given at %s and carried to %s, but the carry does not '
                         'hold against %s %s: %s; review and queue the tip'
-                        % (reviewed[:10], t[:10], self.base_branch, self.expect_main[:10], why))
+                        % (reviewed[:10], t[:10], self.base_branch, self.expect_main[:10], why),
+                        None, None)
         why = verdicts.tier_why(entry, strict, verdicts.tier_models)
         if why:
-            return why
+            return why, None, None
         if verdicts.is_author(entry):
             return ('the reviewer %s (%s) is its author (%s): it lands with a review by an agent '
                     'that did not write it' % (entry['reviewer_id'], entry['reviewer'],
-                                              entry['author']))
-        if strict:
-            self.strict_review, self.strict_carry = entry, facts
+                                              entry['author']), None, None)
+        return None, entry, facts
+
+    def merged_check(self):
+        """A locked check (docs/gate-landing.md "Landing" step 4), after verdict_check: each
+        reviewed sibling a branch merged (sync_base.py's `Merged-reviewed: <branch> <tip>`
+        trailer, at_landing.MERGED_REVIEWED_KEY, read as git reads trailers over `tip --not` the
+        base) lands only as its own landing would on review: the trailer's tip is a parent of its
+        commit other than the first, and it is already in the base, or review_refusal passes it
+        (strict when its own paths, from its merge base with the base, hit strict_globs), or it is
+        an ancestor of a passing trailer's tip of the same sibling (merged again after a new
+        review). Its tip gate is the branch's own merged gate. No remote ref counts, and the queue
+        is read only for a trailer. None, or why not for the first miss (REFUSED, nothing
+        merged)."""
+        key = at_landing.MERGED_REVIEWED_KEY.rstrip(':')
+        fmt = '%%H%%x1f%%P%%x1f%%(trailers:key=%s,valueonly)%%x1e' % key
+        globs = None
+        for b, t in self.pairs:
+            r = self.git('log', '--format=' + fmt, t, '--not', self.expect_main, '--')
+            if r.rc != 0:
+                return '%s: git cannot list its %s trailers: %s' % (
+                    b, key, r.err or 'exit %s' % r.rc)
+            merged = []         # (sibling, its tip), in log order
+            for chunk in cmd.text(r.out or b'').split('\x1e'):
+                parts = chunk.strip('\r\n').split('\x1f')
+                if len(parts) != 3:
+                    continue
+                commit, parents = parts[0].strip(), parts[1].split()
+                for value in (v.strip() for v in parts[2].splitlines()):
+                    if not value:
+                        continue
+                    words = value.split()
+                    if (len(words) != 2 or refs.bad_rev(words[0]) or not refs.is_sha(words[1])
+                            or words[1] not in parents[1:]):
+                        return ('%s: commit %s has the trailer `%s %s`, which names no commit it '
+                                'merged (<branch> and the full hash of a parent other than its '
+                                'first)' % (b, commit[:10], at_landing.MERGED_REVIEWED_KEY, value))
+                    merged.append((words[0], words[1]))
+            passed, missed = {}, []
+            for sib, tip in merged:
+                inside, why = refs.is_ancestor(tip, self.expect_main, self.root)
+                if inside is None:
+                    return '%s: whether %s (%s) is in %s cannot be told: %s' % (
+                        b, sib, tip[:10], self.base_branch, why)
+                if inside:
+                    continue
+                if globs is None:
+                    globs, why = self.strict_globs()
+                    if globs is None:
+                        return '%s: cannot read the strict paths from %s at %s: %s' % (
+                            b, self.base_branch, self.expect_main[:10], why)
+                paths, why = self.branch_paths(tip)
+                if paths is None:
+                    return '%s: git cannot list the paths of %s at %s: %s' % (b, sib, tip[:10], why)
+                why = self.review_refusal(sib, tip, any(S._match(p, globs) for p in paths))[0]
+                if why:
+                    missed.append((sib, tip, why))
+                else:
+                    passed.setdefault(sib, []).append(tip)
+            for sib, tip, why in missed:
+                if not any(refs.is_ancestor(tip, later, self.root)[0]
+                           for later in passed.get(sib, ())):
+                    return '%s: it merged %s at %s (%s), and that tip does not land: %s' % (
+                        b, sib, tip[:10], at_landing.MERGED_REVIEWED_KEY.rstrip(':'), why)
         return None
 
     def scope_check(self):

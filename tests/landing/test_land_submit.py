@@ -413,8 +413,8 @@ class NamedReview(SubmitCase):
         wt, old = self.branch('feature', {'a.py': 'a\n'})
         out, detach = self.named([BRANCH], [old], ['agent-r1'])
         self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('kit/feature lands only with a verdict queued at its tip, and none is '
-                      'queued for it', out.lines[0])
+        self.assertIn('kit/feature: it lands only with a queued verdict (tools/verdict.py add), '
+                      'and none is queued for it', out.lines[0])
         self.assert_nothing_written(out, detach, [BRANCH])
         out, detach = self.named([BRANCH], [old], [])     # no Instead: with nothing queued
         self.assertEqual((out.code, len(out.lines)), (G.REFUSED, 1), out.lines)
@@ -423,14 +423,14 @@ class NamedReview(SubmitCase):
         tip = self.repo.commit('more', 'b.py', cwd=wt)
         out, detach = self.named([BRANCH], [tip], ['agent-r1'])
         self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('the verdict of kit/feature was given at %s, and the submission names %s'
-                      % (old, tip), out.lines[0])
+        self.assertIn('kit/feature: the verdict was given at %s, and the branch is at %s'
+                      % (old[:10], tip[:10]), out.lines[0])
         self.assert_nothing_written(out, detach, [BRANCH])
         self.queue(BRANCH, tip)
         self.assertTrue(verdicts.mark_failed(self.common(), BRANCH, 'red gate'))
         out, detach = self.named([BRANCH], [tip], ['agent-r1'])
         self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('the verdict of kit/feature is marked failed (red gate)', out.lines[0])
+        self.assertIn('kit/feature: its verdict entry is marked failed (red gate)', out.lines[0])
         self.assert_nothing_written(out, detach, [BRANCH])
 
     def test_an_entry_that_cannot_be_used_is_refused(self):
@@ -445,7 +445,7 @@ class NamedReview(SubmitCase):
             f.write(held)
         out = submit.named_review(self.repo.root, ['kit/other'], [tip], ['agent-r1'])
         self.assertEqual((out.code, len(out.lines)), (G.REFUSED, 1), out.lines)
-        self.assertTrue(out.lines[0].startswith('REFUSED: the verdict entry of kit/other cannot '
+        self.assertTrue(out.lines[0].startswith('REFUSED: kit/other: its verdict entry cannot '
                                                 'be used: '), out.lines)
         self.assertIn('holds the entry of kit/feature, not kit/other', out.lines[0])
         with open(verdict_entry.entry_path(common, BRANCH), 'w', encoding='utf-8') as f:
@@ -453,7 +453,7 @@ class NamedReview(SubmitCase):
         for given in (['agent-r1'], []):
             out, detach = self.named([BRANCH], [tip], given)
             self.assertEqual((out.code, len(out.lines)), (G.REFUSED, 1), out.lines)
-            self.assertTrue(out.lines[0].startswith('REFUSED: the verdict entry of kit/feature '
+            self.assertTrue(out.lines[0].startswith('REFUSED: kit/feature: its verdict entry '
                                                     'cannot be used: '), out.lines)
             self.assertIn('is not a verdict entry', out.lines[0])
             self.assertTrue(out.lines[0].endswith('; nothing was changed'), out.lines)

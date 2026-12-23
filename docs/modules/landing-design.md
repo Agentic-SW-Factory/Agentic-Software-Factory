@@ -9,7 +9,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 - **No self-review**: every verdict, design and LAND, names an analyst; `verdict.py` refuses one under the coordinator's own id.
 - **A verdict carries** to a later tip only when a main sync is all that changed, and the carry is checked again at the landing.
 - **A submitted landing is a detached process** that books its turn in the machine lock's queue. Landings into one repository merge in ticket order, each onto the main it finds at its turn; branch gates and other repositories run beside it.
-- **The steps, in order**: take the landing lock; fetch; check each tip, its verdict, its gate record, its owner-only changes and its scope; merge onto `<remote>/<main>`; gate the merged tree in the landing's own tree and slot; push; verify the push; close the branch's records; clean up; post the landing to the hub.
+- **The steps, in order**: take the landing lock; fetch; check each tip, its verdict, the review of each sibling it merged (`Merged-reviewed:`, `merged_check`), its gate record, its owner-only changes and its scope; merge onto `<remote>/<main>`; gate the merged tree in the landing's own tree and slot; push; verify the push; close the branch's records; clean up; post the landing to the hub.
 - **What the merged gate runs**: only what the landing's work touches. Each step is picked by what the merge changes and run in its selected form, reusing a step whose inputs match the branch's record. No branch needs a full run to land.
 - **A strict-path landing** lands alone, after a strong-tier review, runs the same selection and reuses nothing. It never runs the full suite; the daily full run catches the rest.
 - **A landing whose diff changes a gate config file** runs every step in its full form once, on the merged tree: the one landing that runs the full suite. Its branch needs no full run beforehand.
@@ -30,7 +30,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 | `landing/queueing.py` | Queueing a reviewed verdict and carrying one forward (`verdict.py add`, `carry`, and the kit-land MCP tools `verdict_add`, `verdict_carry`): the repository reads and the outcome lines; `host_readers`, the review host's readers both pass `queue`, loaded at each ask |
 | `landing/submit.py` | The detached landing: its ticket, the wait command it prints (the start itself: `gate/detached.py`); `follow`, the one assembler of its result lines, and `result_of`, its answer by run id |
 | `landing/lander.py` | The landing's order of steps and its state |
-| `landing/checks.py` | Tip, verdict, record, owner-only and scope checks before the merge |
+| `landing/checks.py` | Tip, verdict, merged-tip (each reviewed sibling a branch merged), record, owner-only and scope checks before the merge |
 | `landing/merge.py`, `mergedgate.py`, `push.py` | The merge and its undo; the merged-tree gate and what it runs; push and verify |
 | `landing/cigate.py` | A kit landing's merged gate on GitHub Actions: the route's plan before the booking, the tag push, the wait for its run (started or not), the record taken as a load node's, the tag's delete (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions") |
 | `landing/after.py`, `cleanup.py`, `feed.py` | Record closes and notices; branch cleanup; the hub's landing event |
@@ -46,7 +46,7 @@ Every stop is a `RESULT` line with its reason and, where there is one, the recov
 
 ## Adding to it
 
-A new pre-merge check: a function in `checks.py` returning a refusal or a warning, placed in the order in `lander.py`. A new after-landing action goes in `after.py` and must not be able to fail the landing.
+A new pre-merge check: a function in `checks.py` returning a refusal or a warning, placed in the order in `lander.py`; a check of each branch and tip goes in `Checks.pair_checks`. A new after-landing action goes in `after.py` and must not be able to fail the landing.
 
 ## Tests
 

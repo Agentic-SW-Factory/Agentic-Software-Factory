@@ -26,6 +26,12 @@ PM kit's tools/sync_base.py; docs/sync-base.md).
   verified, kitlib.landing.lander). The refusal names the hash to use instead: the
   fetched <remote>/<base> (`git ls-remote <remote> <base>`), never local <base>. A dirty tree is
   refused; a <target> that is not a commit here is NOT FOUND.
+- A base that is neither the work base nor the main branch, whose local branch is at <target>
+  and whose verdict is queued at exactly <target> (reviewed_sibling, verdict_entry.queued_at),
+  is a reviewed sibling: merged from the local branch with no in-flight wait and no fetch, always
+  as a merge commit (--no-ff), ending with a `Merged-reviewed: <base> <sha>` trailer (a conflict
+  leaves the SYNC_BASE marker with `reviewed`, so commit.py writes the trailer). Any other
+  base takes the fetch route above, unchanged.
 - With `.kit.json` "landing".in_flight set (kitlib.records.inflight), a landing in flight is
   waited for before the fetch, up to its wait_s (`wait` False: not at all); at the bound a line
   says so and the merge goes on. Still exactly <target>: when the fetched <remote>/<base> is past
@@ -72,7 +78,7 @@ from kitlib.git import cmd as gitcmd
 from kitlib.git import refs as gitrefs
 from kitlib.git import repo as gitrepo
 from kitlib.git.batch import CatFile
-from kitlib.records import inflight, landing
+from kitlib.records import inflight, landing, verdict_entry
 
 TOOL = 'sync_base'
 MODEL_ENV = attribution.model_environment()       # the default host's (hosts.json)
@@ -270,6 +276,23 @@ def in_flight_reader(top, cfg):
     return inflight.reader(main, cfg, landing.LandingLock.for_config(main, cfg))
 
 
+def reviewed_sibling(root, base, tip, work_base, main):
+    """None when `base` is a reviewed sibling branch whose tip `tip` may be merged with no fetch:
+    neither the work base `work_base` nor `main`, its local refs/heads/<base> exactly `tip`, and a
+    verdict queued for it at exactly that tip (verdict_entry.queued_at). Else why not; the caller
+    then judges `tip` by the remote rule as before. The landing judges the review again
+    (kitlib.landing.checks, merged_check)."""
+    if base in (work_base, main):
+        return '%s is the base, not a sibling' % base
+    sha, why = gitrefs.ref_commit('refs/heads/%s' % base, root)
+    if sha != tip:
+        return 'refs/heads/%s is %s, not %s' % (base, why or (sha or 'missing')[:10], tip[:10])
+    common, why = gitrepo.common_dir(root)
+    if not common:
+        return 'its verdict queue cannot be found: %s' % (why or 'no git common dir')
+    return verdict_entry.queued_at(common, base, tip)[1]
+
+
 def owner_refusal(top, cfg, full, base):
     """The refusal lines, or None, for the clean merge of `full` in progress in `top`, before it
     is committed: an owner-only path it changes is committed only as commit.py would carry it
@@ -355,45 +378,57 @@ def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sl
     for name in (remote, base):
         if gitrefs.bad_rev(name):
             return done(USAGE, '%s: refused: %s' % (TOOL, gitrefs.bad_rev(name)))
-    try:
-        reader = in_flight_reader(top, cfg)
-    except (ConfigError, landing.LockError) as e:
-        return done(USAGE, '%s: refused: kit configuration: %s' % (TOOL, e))
-    if reader is not None:                    # before the fetch: a landing that pushes is fetched
-        lines.extend(inflight.settle(reader, wait, say, sleep, clock)[1])
-    rc, err = _fetch(top, remote, base)
     owner_base = kconfig.work_base(cfg)
-    if rc != 0:
-        refused = ('refused: could not fetch %s %s, so whether %s is pushed cannot be judged (%s). '
-                   'Fix the remote, then retry once; if still refused, tell the coordinator.'
-                   % (remote, base, target, err or 'git fetch exited %s' % rc))
-        fallback = turn_on_base(top, cfg, base, explicit)
-        if fallback is None:
-            return done(FAILED, refused)
-        if fallback[0] is None:
-            return done(FAILED, '%s %s' % (refused, fallback[1]))
-        base = owner_base = fallback[0]
-        upstream = '%s/%s' % (remote, base)
-        lines.append('note      %s' % fallback[1])
-    full, why = gitrefs.resolve(target, top, known=True)
-    if full is None and not gitrefs.bad_rev(target):
-        return done(FAILED, 'refused: whether %s is a commit here could not be read (%s). Retry '
-                            'once; if still refused, tell the coordinator.' % (target, why))
-    if not full:
-        return done(FAILED, 'NOT FOUND: %s is not a commit in this repository, even after fetching '
-                            '%s. Do not substitute another hash: tell the coordinator.'
-                    % (target, upstream))
-    on, tip, why = kcommit.on_main(top, full, remote, base)
-    if tip is None:
-        return done(FAILED, 'refused: %s does not resolve - fetch first.' % upstream)
-    if on is None:
-        return done(FAILED, 'refused: could not tell whether %s is on %s (%s).'
-                    % (target, upstream, why))
-    if not on:
-        return done(FAILED, not_on_remote(target, upstream, remote, base, tip))
-    if reader is not None and tip != full:
-        lines.append('note      %s is at %s, past %s: ask the coordinator whether to sync to it'
-                     % (upstream, tip[:7], full[:7]))
+    main = cfg.main_branch  # never a sibling, staging or not (no verdict lands main itself)
+    sibling = None          # the tip of a reviewed sibling branch: merged with no fetch
+    if base not in (owner_base, main):
+        tip0 = gitrefs.resolve(target, top, known=True)[0]
+        if tip0 and reviewed_sibling(top, base, tip0, owner_base, main) is None:
+            sibling = tip0
+            lines.append('note      %s is reviewed at %s (its verdict is queued there): merged '
+                         'from the local branch, with no fetch' % (base, tip0[:7]))
+    if sibling:
+        full = sibling
+    else:
+        try:
+            reader = in_flight_reader(top, cfg)
+        except (ConfigError, landing.LockError) as e:
+            return done(USAGE, '%s: refused: kit configuration: %s' % (TOOL, e))
+        if reader is not None:                # before the fetch: a landing that pushes is fetched
+            lines.extend(inflight.settle(reader, wait, say, sleep, clock)[1])
+        rc, err = _fetch(top, remote, base)
+        if rc != 0:
+            refused = ('refused: could not fetch %s %s, so whether %s is pushed cannot be judged '
+                       '(%s). Fix the remote, then retry once; if still refused, tell the '
+                       'coordinator.' % (remote, base, target, err or 'git fetch exited %s' % rc))
+            fallback = turn_on_base(top, cfg, base, explicit)
+            if fallback is None:
+                return done(FAILED, refused)
+            if fallback[0] is None:
+                return done(FAILED, '%s %s' % (refused, fallback[1]))
+            base = owner_base = fallback[0]
+            upstream = '%s/%s' % (remote, base)
+            lines.append('note      %s' % fallback[1])
+        full, why = gitrefs.resolve(target, top, known=True)
+        if full is None and not gitrefs.bad_rev(target):
+            return done(FAILED, 'refused: whether %s is a commit here could not be read (%s). '
+                                'Retry once; if still refused, tell the coordinator.'
+                        % (target, why))
+        if not full:
+            return done(FAILED, 'NOT FOUND: %s is not a commit in this repository, even after '
+                                'fetching %s. Do not substitute another hash: tell the '
+                                'coordinator.' % (target, upstream))
+        on, tip, why = kcommit.on_main(top, full, remote, base)
+        if tip is None:
+            return done(FAILED, 'refused: %s does not resolve - fetch first.' % upstream)
+        if on is None:
+            return done(FAILED, 'refused: could not tell whether %s is on %s (%s).'
+                        % (target, upstream, why))
+        if not on:
+            return done(FAILED, not_on_remote(target, upstream, remote, base, tip))
+        if reader is not None and tip != full:
+            lines.append('note      %s is at %s, past %s: ask the coordinator whether to sync to '
+                         'it' % (upstream, tip[:7], full[:7]))
     dirty, why = gitrefs.status(top, untracked='no')
     if dirty is None:
         return done(FAILED, 'refused: could not read the work tree status (%s).' % why)
@@ -413,8 +448,10 @@ def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sl
         return done(FAILED, 'refused: no merge-base of HEAD and %s (%s).'
                     % (target, why or 'no common history'))
     before = _git(top, 'rev-parse', '--short', 'HEAD')[1]
-    rc, out, err = _git(top, '-c', 'merge.directoryRenames=true', 'merge', '--no-commit', full,
-                        timeout=MERGE_TIMEOUT)
+    # A sibling's merge is always a merge commit (--no-ff), so its Merged-reviewed trailer has a
+    # commit to ride on even when this branch is still at the sibling's base.
+    rc, out, err = _git(top, '-c', 'merge.directoryRenames=true', 'merge', '--no-commit',
+                        *(['--no-ff'] if sibling else []), full, timeout=MERGE_TIMEOUT)
     if rc != 0:
         conflicted = _git(top, 'diff', '--name-only', '--diff-filter=U')[1].splitlines()
         in_progress, _ = gitrefs.merge_in_progress(top)
@@ -423,7 +460,8 @@ def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sl
                         % (err or out or 'git merge exited %s' % rc))
         lines.append('CONFLICTS (%d), merge left in progress:' % len(conflicted))
         lines.extend('  ' + f for f in conflicted)
-        why = kcommit.record_sync_base(top, base, full)    # commit.py judges it against `base`
+        # commit.py judges it against `base`, or as a reviewed sibling (synced_reviewed)
+        why = kcommit.record_sync_base(top, base, full, reviewed=bool(sibling))
         if why:
             lines.append('WARNING: the base this merge came from could not be recorded for '
                          'commit.py (%s); it will judge the merge against %s/%s.'
@@ -455,6 +493,8 @@ def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sl
         with open(path, 'r', encoding='utf-8', errors='replace') as f:
             merge_msg = f.read().rstrip('\n')
         msg = merge_msg + '\n\n' + attribution_line + '\n'
+        if sibling:             # the same last paragraph: git reads both as trailers
+            msg += kcommit.merged_reviewed_trailer(base, full) + '\n'
         rc, out, err = _git(top, 'commit', '-q', '-F', '-',
                             stdin=msg.encode('utf-8'))
         if rc != 0:

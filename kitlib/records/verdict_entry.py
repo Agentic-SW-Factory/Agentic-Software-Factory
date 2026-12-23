@@ -40,7 +40,9 @@ and, only in an entry carry() moved (a re-add drops it):
                   sha256 of the branch's normalized patch. A record of the check, never proof: a
                   landing checks it again (docs/gate-landing-policy.md "Carrying a verdict forward").
 
-add(), carry() and mark_failed() are landing.verdicts'. Nothing here prints or writes.
+add(), carry() and mark_failed() are landing.verdicts'. load() reads an entry and queued_at() says
+whether it is queued at a tip, for the landing, a submission and sync_base.py's reviewed-sibling
+merge (kitlib.syncbase). Nothing here prints or writes.
 """
 import json
 import os
@@ -151,6 +153,28 @@ def load(path, branch):
         raise OtherBranch('%s holds the entry of %s, not %s (names that differ only in case share '
                           'one file on Windows)' % (path, entry['branch'], branch))
     return entry
+
+
+def queued_at(common_dir, branch, tip):
+    """`(entry, None)` when the entry of `branch` in the queue of `common_dir` is queued (not
+    marked failed) at exactly `tip`; else `(None, why)`, in the landing's words (an entry that
+    cannot be used, none, one marked failed, one given at another tip). Who reviewed it, and a
+    carry, are the caller's to judge (kitlib.landing.checks, Lander.review_refusal)."""
+    try:
+        entry = load(entry_path(common_dir, branch), branch)
+    except VerdictError as e:
+        return None, 'its verdict entry cannot be used: %s' % e
+    if entry is None:
+        return None, ('it lands only with a queued verdict (tools/verdict.py add), and none is '
+                      'queued for it')
+    if entry['state'] != QUEUED:
+        return None, ('its verdict entry is marked %s (%s): queue it again with tools/verdict.py '
+                      'add' % (entry['state'], entry['last_result'] or 'no reason given'))
+    if entry['tip'].lower() != tip.lower():
+        return None, ('the verdict was given at %s, and the branch is at %s: review and queue the '
+                      'tip, or carry the verdict (tools/verdict.py carry) when a main sync is all '
+                      'that changed' % (entry['tip'][:10], tip[:10]))
+    return entry, None
 
 
 def reviewer_types(text):

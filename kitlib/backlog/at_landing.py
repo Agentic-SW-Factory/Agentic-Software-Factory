@@ -306,6 +306,10 @@ def part_trailers(root, tip, base):
 # The line that makes a landing the revert of an earlier one (kitlib.backlog.reopen): `Reverts-
 # landing: <merge sha>`, the full sha of that landing's merge on the work base.
 REVERTS_KEY = 'Reverts-landing:'
+# The trailer of a merge sync_base.py made of a reviewed sibling branch (kitlib.syncbase,
+# reviewed_sibling): `Merged-reviewed: <branch> <full tip>`. kitlib.commit.checks
+# merged_reviewed_trailer writes it; the landing reads it as git's trailer (Lander.merged_check).
+MERGED_REVIEWED_KEY = 'Merged-reviewed:'
 
 
 def reverts_trailers(root, tip, base):

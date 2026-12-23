@@ -1,6 +1,6 @@
 # sync_base
 
-`tools/sync_base.py [-C DIR] <hash> --model "<model name>" [--host NAME] [--base BRANCH] [--no-wait]` merges exactly the base commit the coordinator named into the branch checked out at `-C` (default `.`). Logic: `kitlib/syncbase`; the module docstring holds the full rules.
+`tools/sync_base.py [-C DIR] <hash> --model "<model name>" [--host NAME] [--base BRANCH] [--no-wait]` merges exactly the base commit the coordinator named into the branch checked out at `-C` (default `.`), or the tip of a reviewed sibling branch ("A reviewed sibling" below). Logic: `kitlib/syncbase`; the module docstring holds the full rules.
 
 - `--host NAME` names the agent host for the Co-Authored-By trailer: a host in `hosts.json`, default `PM_KIT_HOST`, else the registry's default host. `--provider` is its old name, still accepted. A name `hosts.json` lacks is a usage error (exit 2) before any work. The trailer rules (a Codex host needs an explicit model id) are in docs/commit.md.
 - Never a rebase; the merge commit, or git's prepared MERGE_MSG on a conflict, ends with the host's Co-Authored-By trailer. `--model` falls back to the host's model variable (`CLAUDE_AGENT_MODEL` on the default host).
@@ -13,4 +13,14 @@
 - Before a clean merge is committed, every owner-only path it changes must be one `commit.py` would let the merge carry (`syncbase.owner_refusal`, calling `kitlib.commit.checks.merge_owner_refusal`: the rule in docs/commit.md "Owner approval", "A merge of approved changes"). A path only the base changed is carried whatever `.kit.json` `"commit".merge_fold` says (its commits landed already). With `merge_fold` off (the default), a path both sides changed is never carried as their join, so that merge is refused. Anything else (an unapproved or unverifiable commit on this branch, a rename, a symlink or mode change, a `merge` attribute or `merge.default`, a git failure) is refused with exit 1: the merge is aborted (`git merge --abort`), nothing is merged, and the line names the paths. Commits on `<remote>/<main>` as last fetched ("repo".remote and .main_branch, `kitlib.commit.checks.landed_main`) are not judged again.
 - Exit codes are in the `tools/sync_base.py` docstring: 0 merged, 1 refused or a finding, 2 usage, configuration or the main checkout, 130 Ctrl+C.
 
-Tests: `tests/syncbase`.
+## A reviewed sibling
+
+The integration route (skill land-branch, "Integration branch"): several reviewed branches that conflict only in shared data are merged into one kit/ integration branch, rebuilt once, gated once and landed together. Each sibling is merged one at a time, never as an octopus merge: `sync_base.py -C <integration worktree> <sibling tip> --base <sibling branch>`.
+
+- `syncbase.reviewed_sibling` judges it first. It passes when `--base` is neither the work base nor the main branch, local `refs/heads/<base>` is exactly `<hash>`, and a verdict is queued for that branch at exactly that tip (`kitlib.records.verdict_entry.queued_at`: queued, not marked failed). A sibling needs no push.
+- On a pass: no in-flight wait, no fetch and no remote rule; one `note` line says the sibling is reviewed. The merge is always a merge commit (`--no-ff`), even onto a branch still at the sibling's base, and its last paragraph is the Co-Authored-By line, then `Merged-reviewed: <branch> <full tip>` (`kitlib.commit.checks.merged_reviewed_trailer`). The owner-only check and the regrowth check run as for a base.
+- On a conflict the `kit-sync-base` marker says `reviewed` as well; `commit.py` finishes the merge with no remote rule and adds the trailer (docs/commit.md "A merge of a base sync_base.py would refuse"). `"commit".merge_fold` on is a precondition for finishing it with `commit.py`.
+- Any other branch falls through to the rules above, unchanged: an unpushed unreviewed sibling is refused (the fetch of `<remote> <base>` fails), and a pushed one is merged with no trailer, so it is reviewed as the integration's own work. A verdict at another tip is no review of this one.
+- The landing judges each trailer again from the queue (docs/gate-landing.md "Landing" step 4): sync_base's judgement is not trusted at landing.
+
+Tests: `tests/syncbase` (the sibling route: `tests/syncbase/test_sibling.py`).

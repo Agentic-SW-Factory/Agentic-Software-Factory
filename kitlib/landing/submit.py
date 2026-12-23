@@ -383,8 +383,9 @@ def named_review(root, branches, tips, given, again=None):
     the submission's --reviewed-by ids, names each one's reviewer, in order: an id the entry's
     `reviewer_id` lists, or that whole value, case aside (reviewer_ids). Else an Outcome, with
     nothing read beyond the queue and nothing written: REFUSED for the first branch, in order,
-    whose entry is missing, cannot be used, is marked failed or is at another tip (the landing
-    would refuse it too: docs/gate-landing-policy.md "Strict paths"), then USAGE when `given` is not one id per
+    whose entry is missing, cannot be used, is marked failed or is at another tip, as
+    `<branch>: <why>` in the landing's own words (verdict_entry.queued_at; the landing would
+    refuse it too: docs/gate-landing-policy.md "Strict paths"), then USAGE when `given` is not one id per
     branch, its `Instead:` line `again(ids)` with the first id each entry lists, then REFUSED for
     the first id that is not its branch's reviewer, with no `Instead:` line (the review named is
     not the one on record: the caller finds out which is meant). This shows the review on the
@@ -395,20 +396,9 @@ def named_review(root, branches, tips, given, again=None):
                                      'was changed' % why])
     entries = []
     for b, t in zip(branches, tips):
-        try:
-            e = verdict_entry.load(verdict_entry.entry_path(common, b), b)
-        except verdict_entry.VerdictError as x:
-            return _refused([], 'the verdict entry of %s cannot be used: %s' % (b, x))
-        if e is None:
-            return _refused([], '%s lands only with a verdict queued at its tip, and none is '
-                                'queued for it: queue it with tools/verdict.py add' % b)
-        if e['state'] != verdict_entry.QUEUED:
-            return _refused([], 'the verdict of %s is marked failed (%s): queue it again with '
-                                'tools/verdict.py add' % (b, e['last_result']))
-        if e['tip'].lower() != t.lower():
-            return _refused([], 'the verdict of %s was given at %s, and the submission names %s: '
-                                'review and queue that tip, or carry the verdict (tools/verdict.py '
-                                'carry) when a main sync is all that changed' % (b, e['tip'], t))
+        e, why = verdict_entry.queued_at(common, b, t)
+        if why:
+            return _refused([], '%s: %s' % (b, why))
         entries.append(e)
     if len(given) != len(branches):
         lines = ['USAGE: a submission names the review each branch lands on: one %s <reviewer '
@@ -545,11 +535,8 @@ def review_lines(root, branches, tips):
         return []
     lines = []
     for b, t in zip(branches, tips):
-        try:
-            e = verdict_entry.load(verdict_entry.entry_path(common, b), b)
-        except verdict_entry.VerdictError:
-            continue
-        if e is None or e['state'] != verdict_entry.QUEUED or e['tip'].lower() != t.lower():
+        e, _why = verdict_entry.queued_at(common, b, t)
+        if e is None:
             continue
         c = e.get(verdict_entry.CARRIED)
         more = ''
