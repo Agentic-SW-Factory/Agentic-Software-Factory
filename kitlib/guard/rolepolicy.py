@@ -38,9 +38,9 @@ here; a host's unmarked chat that is never the owner's is `main`, held to the mo
                   host's unidentified one (kitlib.hookrun.main.UNIDENTIFIED: Codex) are left to the server,
                   which refuses every owner-only row over MCP against the record it reads (kitlib.backlog.write), and a
                   kit-git call (_git_grant) by a NO_EDIT mode, read always on (the roles table, then the role
-                  file). Last, once the grant passes, a `checkout` outside the session's repository or its
-                  group (mcpcheckout.refusal: kit-git and gate_run a linked worktree, kit-records, kit-coord and
-                  kit-land any of its, a grouped one's main for a coordinator; land_result, gate_result unchecked)
+                  file). Last, once the grant passes, a `checkout` outside its reach (mcpcheckout.refusal: kit-git
+                  and design_review_publish a linked worktree, a pack's too; gate_run a linked worktree; the rest any
+                  of its, a grouped main for a coordinator, worktree_new's pack main; land_result, gate_result unchecked)
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its role

@@ -32,8 +32,9 @@ Content paths (docs/gate-run.md "Docs-only changes"). content_path(path, spec) i
   path; config_files(cfg) are the gate's config files a docs-only change never touches. The gate's
   docs-only change (kitlib.gate.steps.docs_only) judges each path with content_path. The design-first
   exemption: design_exempt(rels, config) is true when every form of a written path (as named and as
-  opened) is a doc, a test (is_test_path) or content under the main checkout's config; the guard's
-  design-first rule lets that write through without a design (docs/guard-rules.md `design-first`).
+  opened) is a doc, a test (is_test_path), a bytecode cache (bytecode) or content under the main
+  checkout's config; the guard's design-first rule lets that write through without a design
+  (docs/guard-rules.md `design-first`).
 """
 import contextlib
 import copy
@@ -57,6 +58,7 @@ DEFAULT_TEST_SOURCES = ['*/src/test/*', '*Tests/*', '*.Tests/*', 'tests/*', '*/t
                         '*/test/*', 'test/*', '*/test_*.py', 'test_*.py', '*_test.py', '*Test.java',
                         '*Tests.java', '*Test.kt', '*Tests.cs', '*.test.js', '*.test.ts']
 GRADLE_INFO = ['--version', '-v', '--help', '-h', '-?', '--stop', '--status']
+PYCACHE = '__pycache__'     # python's bytecode cache folder (bytecode)
 
 HEAVY_DEFAULTS = (
     {'program': 'godot', 'kind': 'app-run', 'when_args': [], 'unless_args': [],
@@ -179,15 +181,15 @@ def content_path(path, spec, barred=(), barred_globs=()):
 def design_exempt(rels, config=lambda: None):
     """True when the guard's design-first rule lets a write through (docs/guard-rules.md `design-first`): every
     form of its path in `rels` (repo-relative, lower case; None: outside its worktree) is a doc (`.md`, under
-    `docs/`), a test (is_test_path) or content under `config()`, the main checkout's config, read only when a
-    form needs it (content_path; its config files and "landing".reuse_never barred as a docs-only landing bars
+    `docs/`), a test (is_test_path), a bytecode cache (bytecode) or content under `config()`, the main
+    checkout's config, read only when a form needs it (content_path; its config files and "landing".reuse_never barred as a docs-only landing bars
     them; strict paths are not; None, or a section that does not load: no content). The guard gives two forms,
     as jail.real names the path and as rules_edit.file_key opens it, and both must pass: file_key cuts a name
     at its first colon on every platform, while on Linux `new.md:x.py` is a file of its own; on Windows
     `run.bat.` opens `run.bat`, which only file_key's form shows."""
     if not rels or None in rels:
         return False
-    plain = [r for r in rels if not (r.endswith('.md') or r.startswith('docs/') or is_test_path(r))]
+    plain = [r for r in rels if not (r.endswith('.md') or r.startswith('docs/') or is_test_path(r) or bytecode(r))]
     if not plain:
         return True
     cfg = config()
@@ -199,6 +201,14 @@ def design_exempt(rels, config=lambda: None):
     except ConfigError:
         return False
     return all(content_path(r, spec, barred=barred, barred_globs=never) for r in plain)
+
+
+def bytecode(rel):
+    """True when the repo-relative, lower-case `rel` is a bytecode cache python writes: a `__pycache__` folder
+    itself, or a `.pyc` file directly in one. A `.pyc` anywhere else (a sourceless import) and any other file in
+    `__pycache__` are not."""
+    parts = rel.split('/')
+    return parts[-1] == PYCACHE or (len(parts) > 1 and parts[-2] == PYCACHE and parts[-1].endswith('.pyc'))
 
 
 def config_files(cfg):

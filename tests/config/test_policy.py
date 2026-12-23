@@ -516,6 +516,12 @@ class ContentPathTest(TreeCase):
         self.assertFalse(policy.design_exempt(['video/a/a.json'] * 2))
         self.assertTrue(policy.design_exempt(['docs/a.txt'] * 2, lambda: self.fail('no config read for a doc')))
 
+    def test_a_pycache_folder_and_its_pyc_files_are_no_source_but_other_bytecode_is(self):
+        for p in ('pkg/__pycache__', '__pycache__', 'pkg/__pycache__/a.cpython-312.pyc'):
+            self.assertTrue(policy.design_exempt([p] * 2, lambda: self.fail('no config read for a cache')), p)
+        for p in ('a.pyc', 'pkg/a.pyc', 'pkg/__pycache__/x.py', 'pkg/__pycache__x/a.pyc', 'pkg/__pycache__/sub/a.pyc'):
+            self.assertFalse(policy.design_exempt([p] * 2), p)
+
     def test_config_files_are_the_kit_json_its_section_files_and_the_hook_module(self):
         cfg = self.load({'gate': 'tools/gate.json', 'hook': {'module': 'repo_hook'}},
                         {'tools/gate.json': json.dumps({'steps': []}), 'tools/repo_hook.py': ''})

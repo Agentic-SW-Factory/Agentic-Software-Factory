@@ -1060,27 +1060,30 @@ class KitCheckoutJail(KitMcpWorld):
     """kit-mcp-grant's checkout arm (kitlib.guard.mcpcheckout) on kit-records, kit-coord and kit-land's
     default: `checkout` must be a work tree of the session's repository (jail.reach): its main
     checkout, a linked worktree or its PM data worktree, never another repository's (a grouped one's:
-    RepoGroupCheckouts); none or a relative one is refused. kit-land's gate_run takes a linked
-    worktree only (jail.sibling), and its result tools, which take no checkout, are not checked.
-    Every write server has a row."""
-    CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-coord', 'design_review_publish'),
-             ('kit-land', 'land_submit'), ('kit-land', 'verdict_add'), ('kit-land', 'verdict_carry'))
+    RepoGroupCheckouts); none or a relative one is refused. kit-land's gate_run and kit-coord's
+    design_review_publish take a linked worktree only (jail.sibling), and kit-land's result tools, which take
+    no checkout, are not checked. Every write server has a row."""
+    CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-land', 'land_submit'),
+             ('kit-land', 'verdict_add'), ('kit-land', 'verdict_carry'))
+    LINKED_CALLS = (('kit-land', 'gate_run'), ('kit-coord', 'design_review_publish'))
 
     def test_every_write_server_has_a_row(self):
         from kitlib.guard import mcpcheckout
         from kitlib.host.content import WRITE_SERVERS
         self.assertEqual(set(mcpcheckout.CHECKOUT_JAIL), set(WRITE_SERVERS))
 
-    def test_gate_run_takes_a_linked_worktree_only(self):
-        for target in (self.w.wt, self.w.sib):
-            with self.subTest(target=target):
-                self.assertEqual(self.verdict(self.call('pm', target, 'gate_run', server='kit-land'))[:2],
-                                 ('allow', None))
-        for name, target in (('main checkout', self.w.main), ('another repository', self.w.foreign), ('none', None)):
-            with self.subTest(name):
-                verdict, rule, reason = self.verdict(self.call('pm', target, 'gate_run', server='kit-land'))
-                self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
-                self.assertIn('acts only on a linked worktree', reason)
+    def test_gate_run_and_design_review_publish_take_a_linked_worktree_only(self):
+        self.w.user_config({'pm_data': {'path': self.w.data}})
+        for server, tool in self.LINKED_CALLS:
+            for target in (self.w.wt, self.w.sib):
+                with self.subTest(target=target, tool=tool):
+                    self.assertEqual(self.verdict(self.call('pm', target, tool, server=server))[:2], ('allow', None))
+            for name, target in (('main checkout', self.w.main), ('PM data worktree', self.w.data),
+                                 ('another repository', self.w.foreign), ('none', None)):
+                with self.subTest(name, tool=tool):
+                    verdict, rule, reason = self.verdict(self.call('pm', target, tool, server=server))
+                    self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+                    self.assertIn('acts only on a linked worktree', reason)
 
     def test_the_result_tools_with_no_params_pass(self):
         from kitlib.host import agentname
@@ -1153,8 +1156,12 @@ class RepoGroupCheckouts(KitMcpWorld):
             with self.subTest(role=role):
                 self.assertEqual(self.verdict(self.call(role, self.w.peer_wt))[:2], ('allow', None))
                 self.refused(self.verdict(self.call(role, self.w.peer)), 'acts only on a linked worktree')
-        self.assertEqual(self.verdict(self.call('pm', self.w.peer_wt, 'gate_run', server='kit-land'))[:2],
-                         ('allow', None))
+        for server, tool in KitCheckoutJail.LINKED_CALLS:
+            with self.subTest(tool=tool):
+                self.assertEqual(self.verdict(self.call('pm', self.w.peer_wt, tool, server=server))[:2],
+                                 ('allow', None))
+                self.refused(self.verdict(self.call('pm', self.w.peer, tool, server=server)),
+                             'acts only on a linked worktree')
         for server, tool in self.CALLS:
             with self.subTest(tool=tool):
                 self.assertEqual(self.verdict(self.call('pm', self.w.peer_wt, tool, server=server))[:2], ('allow', None))
@@ -1190,7 +1197,8 @@ class RepoGroupCheckouts(KitMcpWorld):
 
 class PackCheckouts(KitMcpWorld):
     """The checkout arms with a pack (the machine config's plugin_packs, a pack the repository's .kit.json
-    writes true): kit-git reaches the pack's linked worktrees (jail.sibling with packs); kit-coord's
+    writes true): kit-git and kit-coord's design_review_publish reach the pack's linked worktrees (jail.sibling
+    with packs), never its main checkout, and nothing once .kit.json writes no pack; kit-coord's
     worktree_new reaches its main checkout for a coordinator mark with a new pack/<slug> branch only; every
     other tool, gate_run among them, stays on the session's repository and its group."""
     files, CALLS = RepoGroupCheckouts.files, RepoGroupCheckouts.CALLS
@@ -1210,14 +1218,30 @@ class PackCheckouts(KitMcpWorld):
         return self.main_verdict(Action('mcp', tool=prefix + 'worktree_new', cwd=cwd or self.w.main,
                                         params={k: v for k, v in params.items() if v is not None}), mark)
 
-    def test_kit_git_reaches_a_pack_worktree(self):
-        for tool in ('commit', 'sync_base'):
+    GIT_CALLS = (('worker', 'kit-git', 'commit'), ('worker', 'kit-git', 'sync_base'),
+                 ('pm', 'kit-coord', 'design_review_publish'))
+
+    def test_kit_git_and_design_review_publish_reach_a_pack_worktree(self):
+        for role, server, tool in self.GIT_CALLS:
             with self.subTest(tool=tool):
-                self.assertEqual(self.verdict(self.call('worker', self.w.peer_wt, tool))[:2], ('allow', None))
+                self.assertEqual(self.verdict(self.call(role, self.w.peer_wt, tool, server=server))[:2],
+                                 ('allow', None))
                 for mark in self.MARKS:
-                    self.assertEqual(self.main_verdict(self.main_call(self.w.peer_wt, tool, 'kit-git'), mark)[:2],
+                    self.assertEqual(self.main_verdict(self.main_call(self.w.peer_wt, tool, server), mark)[:2],
                                      ('allow', None))
-                self.refused(self.verdict(self.call('worker', self.w.peer, tool)), 'acts only on a linked worktree')
+                self.refused(self.verdict(self.call(role, self.w.peer, tool, server=server)),
+                             'acts only on a linked worktree')
+                self.refused(self.main_verdict(self.main_call(self.w.peer, tool, server), 'coordinator'),
+                             'acts only on a linked worktree')
+
+    def test_no_pack_in_kit_json_reaches_no_pack_worktree(self):
+        self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
+        for role, server, tool in self.GIT_CALLS:
+            with self.subTest(tool=tool):
+                self.refused(self.verdict(self.call(role, self.w.peer_wt, tool, server=server)),
+                             'acts only on a linked worktree')
+                self.refused(self.main_verdict(self.main_call(self.w.peer_wt, tool, server), 'coordinator'),
+                             'acts only on a linked worktree')
 
     def test_a_coordinator_makes_a_pack_worktree(self):
         for cwd in (self.w.main, self.w.wt):
