@@ -15,15 +15,13 @@ DESIGN_FIRST_INSTEAD = ('with no record, pull one: `backlog.py pull <ID> --desig
                         'report it to your coordinator; it has a fresh analyst review it and publishes that review '
                         'onto the record (tool `design_review_publish` with `record`, or `verdict.py design -C '
                         '<worktree> --record <ID> --review <agent id>`). A design that changed needs a fresh review.')
-DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source that needs a design yet '
-                       '(at `"repo".review` `architecture`: a new source file; at `all`: any). '
-                       'Once the design is approved, claim the scope on this branch: `backlog.py pull %s` '
-                       '(it moves `design:` to `design_base:`; docs/backlog.md "Design pulls"), then write again.')
-STORE_UNREAD_INSTEAD = ('no source write that needs a design (at `"repo".review` `architecture`: a new source file; at '
-                        '`all`: any) passes in this worktree until the backlog store reads. A merge that left '
-                        'the `.kit.json`, or the file its "backlog" section names, conflicted: `git merge --abort` '
-                        'and tell your coordinator (skill branch-sync, step 6); anything else: send your '
-                        'coordinator this message.')
+DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source that needs a design yet. Once the '
+                       'design is approved, claim the scope on this branch: `backlog.py pull %s` (it moves `design:` '
+                       'to `design_base:`; docs/backlog.md "Design pulls"), then write again.')
+STORE_UNREAD_INSTEAD = ('no source write that needs a design passes in this worktree until the backlog store reads. A '
+                        'merge that left the `.kit.json`, or the file its "backlog" section names, conflicted: `git '
+                        'merge --abort` and tell your coordinator (skill branch-sync, step 6); anything else: send '
+                        'your coordinator this message.')
 
 
 def level(ctx, target):
