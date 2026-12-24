@@ -187,8 +187,7 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         offers = [o for o in offers if o.rec is not rec]
         displaced = ['%s rank %s priority %s' % (o.rec.id, o.rank, o.rec.get('priority'))
                      for o in offers] or ['-']
-        changes += [('preempt', [recorded]), ('preempt_by', [branch]), ('preempt_at', [today]),
-                    ('displaced', displaced)]
+        changes += _preempt_changes(recorded, branch, today, displaced)
         lines.append('  preempt:    %s' % recorded)
         lines += ['  displaced:  %s' % d for d in displaced]
         subject += ', pre-empting %d offered item%s' % (len(offers), '' if len(offers) == 1 else 's')
@@ -252,8 +251,7 @@ def claim_design(snap, ctx, rec, reason, may_collide, blocker, approval=None):
     lines += ['  ' + s for s in narrow.live_shares(scopes, holding, skip=rid, branch=branch,
                                                    shared=shared)]
     if hits or full or folds:
-        changes += [('preempt', [reason]), ('preempt_by', [branch]),
-                    ('preempt_at', [ctx.date()]), ('displaced', ['-'])]
+        changes += _preempt_changes(reason, branch, ctx.date())
         lines += ['warning: %s' % f for f in hits + full + folds]
         lines.append('  preempt:    %s' % reason)
     lines += stale_lines(ctx, base, scopes)
@@ -263,6 +261,12 @@ def claim_design(snap, ctx, rec, reason, may_collide, blocker, approval=None):
     if hits or full or folds:
         narrow._collision_change(change, 'pull')
     return change
+
+
+def _preempt_changes(reason, branch, day, displaced=('-',)):
+    """The changes that record a pre-emption (record.PREEMPT_KEYS)."""
+    return [('preempt', [reason]), ('preempt_by', [branch]), ('preempt_at', [day]),
+            ('displaced', list(displaced))]
 
 
 # --- design-approve (docs/backlog.md "Design pulls") -----------------------------------------------
@@ -628,6 +632,10 @@ def _git_answer(got, what):
     return value
 
 
+# The `preempt` reason of a restored pull that needs one (restore_pull).
+RESTORE_PREEMPT = 'pull restored on unblock'
+
+
 def _restore_what(rec, branch):
     return 'whether the pull of `%s` by %s comes back' % (rec.id, branch)
 
@@ -701,7 +709,9 @@ def restore_pull(snap, ctx, rec):
     work comes back too: each is a `warning:` line, and the body note names every warning (git's
     own error for a branch it could not answer for is printed, not written to the body). A design
     pull (the stop's STOPPED_DESIGN line) comes back as one, its `design:` again, and claims
-    nothing, so it has no warnings. The lines name the branch's current tip to resume on. `note`
+    nothing, so it has no warnings. A record with no rank (offer.ranked) and no `preempt` gets the
+    pre-emption lines too, or `check` would refuse the pull (check_pull_records): the block
+    cleared the ones its pull had. The lines name the branch's current tip to resume on. `note`
     is the body line that says which, and ends the stopped pull's wait. A git that cannot say
     fails (_restore_why_not)."""
     found = blocked_pull(rec.body)
@@ -724,6 +734,9 @@ def restore_pull(snap, ctx, rec):
     if design:
         changes.append(('design', [design]))
         lines.append('  design:     %s (claims no scope until this branch pulls it again)' % design)
+    if not rec.has('preempt') and rec.id not in omod.ranked(snap):
+        changes += _preempt_changes(RESTORE_PREEMPT, branch, ctx.date())
+        lines.append('  preempt:    %s' % RESTORE_PREEMPT)
     lines.append('  resume on %s at %s (stopped at %s)' % (branch, head, tip))
     warnings, errors = ([], []) if design else _restore_warnings(snap, ctx, rec, branch)
     lines += ['  warning: %s' % w for w in warnings] + errors
