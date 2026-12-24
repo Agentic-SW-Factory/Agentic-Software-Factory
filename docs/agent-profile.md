@@ -64,7 +64,7 @@ hardcode a temp path.
 High: `boot/`, `kitlib/guard/`, `kitlib/gate/`, `kitlib/lock/`, `kitlib/lockmcp/`,
 `kitlib/hubmcp/`, `kitlib/mcpwire/`, `kitlib/commit/`, `kitlib/records/`, `kitlib/proc/`, `kitlib/git/`,
 `kitlib/backlog/`, `kitlib/hookrun/`, `kitlib/landing/`, `kitlib/ownerfiles/`, `kitlib/hubclient/`, `tools/land.py`, `tools/gate.py`, `hosts/*/adapter/`, `hosts/*/shell/hooks/`, `hosts/*/shell/hooks-plugin/`,
-`hosts/*/shell/agents/`, `content/roles/`, `content/skills/`. A High change gets a fresh reviewer before landing. Low: docs.
+`hosts/*/shell/agents/`, `content/roles/`, `content/skills/`. A High change that needs a review gets a fresh strong-tier reviewer. Low: docs.
 
 ## Moves and renames
 Behaviour-preserving only; no stub is left at an old path.
