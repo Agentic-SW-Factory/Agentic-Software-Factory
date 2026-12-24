@@ -674,6 +674,32 @@ class BlockedRuns(Case):
         self.passes(1)
         self.assertEqual(len(self.announced), 1)
 
+    def test_a_mark_that_failed_is_not_saved_by_the_note_of_the_same_look(self):
+        self.land()
+        self.repo.git('fetch', '-q', 'origin')
+        with mock.patch.object(SP.C, 'untested', return_value=(None, 'git log a..b failed: bad')):
+            self.passes(3)
+            write, calls = R.atomic.write_text, []
+
+            def first_fails(*a, **kw):
+                calls.append(a)
+                if len(calls) == 1:
+                    raise OSError('full')
+                return write(*a, **kw)
+            with mock.patch.object(R.atomic, 'write_text', first_fails):
+                self.assertEqual(self.passes(1), 'error')
+            self.assertEqual((len(calls), self.announced), (2, []))
+            self.passes(1)
+        self.assertEqual([e for e, _ in self.announced], [('blocked', 'commits')])
+
+    def test_a_run_whose_state_cannot_be_written_warns_and_ends_the_same(self):
+        self.dirty()
+        want, said = self.run_promote(), []
+        with mock.patch.object(R.Blocked, '_write', return_value='the state: full'):
+            out = self.run_promote(say=said.append)
+        self.assertEqual((out.code, out.lines), (want.code, want.lines))
+        self.assertIn('promote: WARNING: the state: full', said)
+
 
 class Inspect(Case):
     """A red is inspected and handed to the coordinator: no probe, no hunt slot; the hunt is the

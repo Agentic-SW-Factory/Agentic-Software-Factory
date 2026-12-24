@@ -61,6 +61,7 @@ import os
 import re
 
 from kitlib.fs import atomic
+from kitlib.fs import replace
 
 SCHEMA = 1
 FILE = 'promote.json'
@@ -217,9 +218,7 @@ class Blocked(object):
         """The streak is over: the file goes, `told` with it."""
         self.rec = {}
         try:
-            os.remove(self.path)
-        except FileNotFoundError:
-            pass
+            replace.remove(self.path)
         except OSError as e:
             return '%s could not be removed: %s' % (self.path, e)
         return None
@@ -230,9 +229,12 @@ class Blocked(object):
 
     def mark(self):
         """The reason is announced (written before it is, so a failing write cannot announce it at
-        every look)."""
+        every look; one that failed is not kept, or a later note would save it)."""
         self.rec['told'].append(self.rec['key'])
-        return self._write()
+        why = self._write()
+        if why:
+            self.rec['told'].pop()
+        return why
 
     def _write(self):
         try:
