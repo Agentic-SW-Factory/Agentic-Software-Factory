@@ -37,7 +37,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 |---|---|---|
 | Pull | at dispatch, from `next`'s offer, never after the work | backlog-ops |
 | Brief | the observed failure, the design section, scope files, risk, tests to extend | coordinator-dispatch |
-| Design | where review is needed: the builder reports a design; an analyst approves it | branch-review A |
+| Design | where a design is needed (`<kit>/docs/gate-landing-policy.md`): the builder reports a design; an analyst approves it | branch-review A |
 | Build | the approved design, where one is needed; touched unit tests only | skill builder |
 | Review | where required: defects and thin, clean tests; an analyst | branch-review B |
 | Gate | the author runs the one gate on the final tip, after any review: local, or `gate.py external` once you push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow | skill builder |
