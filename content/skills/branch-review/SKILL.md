@@ -5,7 +5,7 @@ description: Use as a coordinator when a builder reports its design (the design 
 
 # Coordinator: design and branch review
 
-Review only what `land.py --check-strict` says needs it. `"repo".review` `none` (no `.kit.json`): nothing. `architecture` (a `.kit.json`, key unset): a new non-test source file or class, or the module map; not scripts in a `blender` folder. `all`: every change. The kit's strict paths: always. The rest lands on its gate. Checks: skill specialty-review; here: who, after.
+Review only what `land.py --check-strict` says needs it. `"repo".review` `none` (no `.kit.json`): nothing. `architecture` (a `.kit.json`, key unset): a new non-test source file or class, or the module map; not scripts in a `blender` folder. `all`: every change. The kit's strict paths: always. A design (A): fewer, never for a strict path alone (`<kit>/docs/gate-landing-policy.md` "Which changes need a review"). The rest lands on its gate. Checks: skill specialty-review; here: who, after.
 
 ## A. Design review (before the build)
 
