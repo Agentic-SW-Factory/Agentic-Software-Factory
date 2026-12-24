@@ -1,17 +1,27 @@
-"""kitlib.landing.checks and the verdict every landing needs (docs/gate-landing.md "Landing" step 4): a branch
-that changes no strict path lands too only with a verdict queued at its tip (kitlib.landing.verdicts)
-from a reviewer who is not its author; any reviewer model counts below High risk (the tier rule
-is the strict paths' and High risk's, test_review_tier), a carried verdict is checked again against the base, and each branch of a batch
-needs its own. Anything unreadable refuses (fail closed)."""
+"""kitlib.landing.checks and the verdict a landing needs (docs/gate-landing.md "Landing" step 4): a branch
+that changes no strict path lands without a verdict when the base's review level asks for none
+(docs/gate-landing-policy.md "Which changes need a review"), and otherwise only with one queued at its tip
+(kitlib.landing.verdicts) from a reviewer who is not its author; an entry that is there is always
+judged; any reviewer model counts below High risk (the tier rule is the strict paths' and High
+risk's, test_review_tier), a carried verdict is checked again against the base, and each branch of a batch
+is judged on its own. Anything unreadable refuses (fail closed)."""
+import json
+import os
 import unittest
 
+from kitlib import config as kconfig
 from kitlib import gate as G
+from kitlib.landing import lander as land
 from kitlib.landing import verdicts
+from kitlib.records import verdict_entry
 from tests.landing import test_land_strict
 
 StrictCase = test_land_strict.StrictCase
 BRANCH = test_land_strict.BRANCH
-PLAIN = {'src/a.py': 'a\n'}             # no strict path of the running kit's STRICT_DEFAULTS
+PLAIN = {'src/a.py': 'a\n'}             # no strict path of the base's list; a new source file
+EDIT = {'README.md': 'edited\n'}        # needs no review with "repo".review unset
+MAP = 'docs/map.json'
+NEW_CLASS = 'class Old:\n    pass\n\n\nclass Fresh:\n    pass\n'
 
 
 class VerdictCase(StrictCase):
@@ -27,19 +37,67 @@ class VerdictCase(StrictCase):
         return lander, out
 
 
-class EveryLandingNeedsAVerdict(VerdictCase):
-    def test_a_plain_branch_with_no_queued_verdict_is_refused(self):
+class WhoNeedsAVerdict(VerdictCase):
+    """Lander.verdict_check with nothing queued, by the level the BASE's `.kit.json` sets."""
+
+    def level(self, level, drop=()):
+        repo = {'review': level} if level else {}
+        self.on_main({'.kit.json': json.dumps({'gate': self.GATE, 'repo': repo, 'modules': {'map': MAP}})},
+                     'level %s' % level)
+
+    def judged(self, tips):
+        """`(why, the branches it lets by unreviewed)` for {branch: tip} on main as it is."""
+        lander = land.Lander(self.repo.root, list(tips), self.main, list(tips.values()), git_env=self.env)
+        lander.expect_main = self.main
+        lander.cfg = kconfig.load_at(self.repo.root, self.main)     # as Lander.follow reads it
+        return lander.verdict_check(), lander.unreviewed
+
+    def test_each_level_judges_each_change(self):
+        self.on_main({'src/old.py': 'class Old:\n    pass\n', MAP: '{"modules": {}}\n'})
+        need = {'edit': ({'src/old.py': 'class Old:\n    x = 1\n', 'README.md': 'new\n'}, None),
+                'art': ({'art/blender/scene.py': 'x = 1\n', 'art/a.glb': 'g\n'}, None),
+                'test': ({'tests/test_a.py': 'class TestA:\n    pass\n'}, None),
+                'file': (PLAIN, 'it adds src/a.py'),
+                'class': ({'src/old.py': NEW_CLASS}, 'it adds src/old.py:Fresh'),
+                'map': ({MAP: '{"modules": {}, "test_sources": ["*"]}\n', 'src/b.py': 'b\n'},
+                        'it adds src/b.py and changes the module map %s' % MAP)}
+        tips = {name: self.branch(name, files)[1] for name, (files, _why) in need.items()}
+        for level in (None, 'architecture', 'none', 'all'):
+            self.level(level)
+            for name, (_files, at_architecture) in need.items():
+                with self.subTest(level=level, change=name):
+                    want = {'none': None, 'all': '"repo".review is all'}.get(level, at_architecture)
+                    b = 'kit/' + name
+                    self.assertEqual(self.judged({b: tips[name]}), (None, [b]) if want is None else (
+                        '%s: %s: it needs a review: %s' % (b, verdict_entry.NONE_QUEUED, want), []))
+
+    def test_a_base_with_no_config_needs_none_and_a_branch_never_sets_its_own_level(self):
+        _, off = self.branch('off', {'.kit.json': '{"repo": {"review": "none"}}\n', 'src/a.py': 'a\n'})
+        self.assertIn('it needs a review: it adds src/a.py', self.judged({'kit/off': off})[0])
+        os.remove(self.repo.path('.kit.json'))
+        self.main = self.repo.commit('no config', '.kit.json')
+        _, tip = self.plain(files={'src/a.py': 'a\n', 'art/a.jpg': 'j\n', 'README.md': 'r\n'})
+        _, on = self.branch('on', {'.kit.json': '{"repo": {"review": "all"}}\n', 'src/b.py': 'b\n'})
+        self.assertEqual(self.judged({BRANCH: tip, 'kit/on': on}), (None, [BRANCH, 'kit/on']))
+
+    def test_a_base_whose_map_cannot_be_used_refuses(self):
+        self.level(None)
         _, tip = self.plain()
-        _, out, _ = self.land_it(BRANCH, tip)
-        self.assert_refused(out, '%s: it lands only with a queued verdict (tools/verdict.py add), '
-                            'and none is queued for it' % BRANCH)
-        self.assertNotIn('strict path', out.lines[0])
+        self.assertIn('%s: whether it needs a review cannot be told: the module map the base names cannot '
+                      'be used: ' % BRANCH, self.judged({BRANCH: tip})[0])
+
+
+class AnEntryIsAlwaysJudged(VerdictCase):
+    """A branch that needs no review is refused on an entry that does not let it land."""
+
+    def plain(self, name='feature', files=None):
+        return VerdictCase.plain(self, name, files or EDIT)
 
     def test_a_verdict_given_at_another_tip_is_refused(self):
         wt, old = self.plain()
         self.queue(BRANCH, old)
-        self.repo.write('b.py', 'b\n', root=wt)
-        tip = self.repo.commit('more', 'b.py', cwd=wt)
+        self.repo.write('b.txt', 'b\n', root=wt)
+        tip = self.repo.commit('more', 'b.txt', cwd=wt)
         _, out, _ = self.land_it(BRANCH, tip)
         self.assert_refused(out, '%s: the verdict was given at %s, and the branch is at %s'
                             % (BRANCH, old[:10], tip[:10]), 'tools/verdict.py carry')
@@ -130,16 +188,34 @@ class Batch(VerdictCase):
         a, b = self.two()
         self.queue('kit/a', a)
         _, out, _ = self.land_it(['kit/a', 'kit/b'], [a, b])
-        self.assert_refused(out, 'kit/b: it lands only with a queued verdict', 'none is queued')
+        self.assert_refused(out, 'kit/b: it lands only with a queued verdict', 'none is queued',
+                            'it needs a review: it adds src/b.py')
         self.assertNotIn('kit/a:', out.lines[0])
 
-    def test_a_batch_whose_branches_each_have_a_verdict_lands(self):
-        a, b = self.two()
+    def test_a_reviewed_branch_and_one_that_needs_none_land_together(self):
+        a, _ = self.two()
+        _, c = self.plain('c', EDIT)
         self.queue('kit/a', a)
-        self.queue('kit/b', b)
-        _, out, _ = self.land_it(['kit/a', 'kit/b'], [a, b])
+        _, out, said = self.land_it(['kit/a', 'kit/c'], [a, c])
         self.assertEqual(out.code, G.OK, out.lines)
         self.assertEqual(self.remote_main(), out.merge)
+        self.assertEqual([l for l in said if l.startswith('REVIEW ')],
+                         ['REVIEW kit/c %s: none needed ("repo".review architecture)' % c])
+        self.assertFalse([l for l in out.lines if l.startswith('WARNING: ')], out.lines)
+
+
+class NoReviewAndNoChecks(VerdictCase):
+    """A repository with no gate of its own, and none the kit can detect."""
+    GATE = None
+    KIT = {'repo': {'review': 'none'}}
+
+    def test_it_lands_with_a_warning(self):
+        _, tip = self.plain()
+        _, out, _ = self.land_it(BRANCH, tip)
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual([l for l in out.lines if 'no review' in l], [
+            'WARNING: %s landed with no review and no checks: give this repository a gate ("gate" in '
+            '.kit.json)' % BRANCH])
 
 
 if __name__ == '__main__':

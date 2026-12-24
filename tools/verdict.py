@@ -37,7 +37,8 @@ add and carry are kitlib/landing/queueing.py's).
       line cites is released; landable.follow_up_closes, verdicts.follow_up_why). One --record
       names is accepted only when that landing releases it. A store that cannot be read, or a held one while main as fetched
       or its commits' lines cannot be read, is NOT DONE. When --range adds a new non-test source file or
-      class (verdicts.new_sources), the branch's design review must approve it
+      class, or at "repo".review `architecture` changes the module map (queueing.review_need, by the
+      config of main as fetched; at `none` neither), the branch's design review must approve it
       (verdicts.design_approval, approval_why): a record the branch holds pulled carries the
       approval, read as the guard's `design-first` reads it (docs/guard-rules.md).
       Each refusal prints `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).

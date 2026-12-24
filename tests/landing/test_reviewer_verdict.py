@@ -18,6 +18,7 @@ from unittest import mock
 
 from hosts.claude.adapter import agent_models as AM
 from hosts.codex.adapter.host import ADAPTER as CODEX
+from kitlib import config as kconfig
 from kitlib.backlog import record as RECORD
 from kitlib.config import pmdata
 from kitlib.host import registry
@@ -517,26 +518,30 @@ runpy.run_path(entry, run_name='__main__')
                 self.assertEqual(sorted(os.listdir(gd)), before)
         self.assertEqual(V.entries(self.repo.common_dir()), [])
 
+    def new(self, rng):
+        cfg = kconfig.load(self.repo.root)
+        return queueing.new_sources(self.repo.root, rng, cfg, queueing.main_as_fetched(self.repo.root)[0])
+
     def test_new_sources_leaves_out_tests_renames_and_moved_classes(self):
         body = 'class Fresh:\n' + ''.join('    x%d = %d\n' % (i, i) for i in range(12))
         wt, t1 = self.branch('c', {'pkg/mod.py': body, 'notes.txt': 'x\n'})
-        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (self.main, t1)),
+        self.assertEqual(self.new('%s..%s' % (self.main, t1)),
                          ['pkg/mod.py', 'pkg/mod.py:Fresh'])
         os.makedirs(os.path.join(wt, 'lib'))
         self.repo.git('mv', 'pkg/mod.py', 'lib/mod.py', cwd=wt)
         self.repo.write('lib/mod.py', body + '\n\nclass Second:\n    pass\n', root=wt)
         t2 = self.repo.commit('move', 'lib/mod.py', cwd=wt)
-        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (t1, t2)),
+        self.assertEqual(self.new('%s..%s' % (t1, t2)),
                          ['lib/mod.py:Second'])
         # diff.noprefix changes nothing (the prefixes are given), and a path holding a space,
         # which git ends with a tab on its ---/+++ lines, is read whole
         self.repo.git('config', 'diff.noprefix', 'true')
         self.repo.write('lib/my mod.py', 'class Spaced:\n    pass\n', root=wt)
         t3 = self.repo.commit('spaced', 'lib/my mod.py', cwd=wt)
-        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (t2, t3)),
+        self.assertEqual(self.new('%s..%s' % (t2, t3)),
                          ['lib/my mod.py', 'lib/my mod.py:Spaced'])
         with self.assertRaises(VE.VerdictError):
-            queueing.new_sources(self.repo.root, 'nosuch..%s' % t2)
+            self.new('nosuch..%s' % t2)
 
     def test_new_sources_leaves_out_what_a_sync_merge_brought_from_main(self):
         """The observed refusal: a range from the pre-sync tip counted main's files as added."""
@@ -547,14 +552,10 @@ runpy.run_path(entry, run_name='__main__')
         self.repo.git('merge', '-q', '--no-edit', landed, cwd=wt)
         t2 = self.repo.git('rev-parse', 'HEAD', cwd=wt).strip()
         rng = '%s..%s' % (t1, t2)
-        self.assertEqual(queueing.new_sources(self.repo.root, rng), [])
+        self.assertEqual(self.new(rng), [])
         # the branch's own file is still new
-        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (self.main, t2)),
+        self.assertEqual(self.new('%s..%s' % (self.main, t2)),
                          ['pkg/own.py', 'pkg/own.py:Own'])
-        # main unreadable keeps today's answer: nothing is loosened
-        with mock.patch.object(queueing, 'main_as_fetched', return_value=(None, 'no ref')):
-            self.assertEqual(queueing.new_sources(self.repo.root, rng),
-                             ['pkg/from_main.py', 'pkg/from_main.py:FromMain'])
         # a class main adds to a file that already exists is left out the same way
         self.repo.write('pkg/from_main.py', 'class FromMain:\n    pass\n\n\nclass Later:\n    pass\n')
         landed = self.repo.commit('main adds a class', 'pkg/from_main.py')
@@ -562,9 +563,7 @@ runpy.run_path(entry, run_name='__main__')
         self.repo.git('merge', '-q', '--no-edit', landed, cwd=wt)
         t3 = self.repo.git('rev-parse', 'HEAD', cwd=wt).strip()
         rng = '%s..%s' % (t2, t3)
-        self.assertEqual(queueing.new_sources(self.repo.root, rng), [])
-        with mock.patch.object(queueing, 'main_as_fetched', return_value=(None, 'no ref')):
-            self.assertEqual(queueing.new_sources(self.repo.root, rng), ['pkg/from_main.py:Later'])
+        self.assertEqual(self.new(rng), [])
 
 
 class SkillIds(unittest.TestCase):

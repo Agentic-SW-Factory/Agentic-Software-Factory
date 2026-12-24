@@ -1,11 +1,14 @@
 """kitlib.landing.queueing.queue called directly, as an entry other than verdict.py's would: a
 refusal is an Outcome with verdict.py's code and line, nothing raised, no reader asked and nothing
-written. host_readers, the readers verdict.py and the kit-land server pass it. The CLI's own runs are tests/landing/test_verdict_cli.py and the tests beside it."""
+written. host_readers, the readers verdict.py and the kit-land server pass it. review_need: what a range
+needs reviewed, judged by the base's config and module map. The CLI's own runs are tests/landing/test_verdict_cli.py and the tests beside it."""
+import json
 import os
 import tempfile
 import types
 import unittest
 
+from kitlib import config as kconfig
 from kitlib import gate as G
 from kitlib.host import registry
 from kitlib.landing import queueing
@@ -53,6 +56,85 @@ class Queue(unittest.TestCase):
         self.assertEqual((out.code, out.lines, out.facts.get('usage')),
                          (queueing.USAGE, ["USAGE: tip is a full commit hash, not 'nothex'"], True))
         self.assertEqual((self.asked, os.listdir(self.tmp)), ([], []))
+
+
+    def test_main_that_cannot_be_read_is_not_done_and_says_to_fetch(self):
+        out = self.queue(entry(reviewer_id='agent-r1'))
+        self.assertEqual(out.code, queueing.NOT_DONE, out.lines)
+        self.assertTrue(out.lines[-1].startswith('NOT DONE: main as fetched cannot be read: '), out.lines)
+        self.assertIn('fetch first; nothing was queued', out.lines[-1])
+        self.assertEqual(os.listdir(self.tmp), [])
+
+
+class ReviewNeed(unittest.TestCase):
+    """queueing.review_need(root, cfg, rev, rng): `cfg` and `rev` are the base's."""
+    MAP = 'docs/map.json'
+    ALL_TESTS = {MAP: '{"modules": {}, "test_sources": ["*"]}\n'}      # a map that calls every file a test
+    NEW = {'pkg/new.py': 'x = 1\n'}
+
+    def setUp(self):
+        self.repo = gitfixture.TempRepo()
+        self.addCleanup(self.repo.cleanup)
+
+    def commit(self, files, cwd=None):
+        for rel, text in files.items():
+            self.repo.write(rel, text, root=cwd or self.repo.root)
+        return self.repo.commit('files', *files, cwd=cwd)
+
+    def kit(self, level, named=MAP):
+        repo = {'review': level} if level else {}
+        return {'.kit.json': json.dumps({'repo': repo, 'modules': {'map': named} if named else {}})}
+
+    def need(self, files, base):
+        """review_need of a branch off `base` with `files` committed: `(why, new, map_path)`."""
+        self.repo.git('checkout', '-q', '--detach', base)
+        tip = self.commit(files)
+        cfg = kconfig.load_at(self.repo.root, base)
+        return queueing.review_need(self.repo.root, cfg, base, '%s..%s' % (base, tip))
+
+    def test_the_map_is_the_bases_never_the_branchs(self):
+        base = self.commit(dict(self.kit('architecture'), **{self.MAP: '{"modules": {}}\n'}))
+        why, new, map_path = self.need(dict(self.ALL_TESTS, **self.NEW), base)
+        self.assertEqual((new, map_path), (['pkg/new.py'], self.MAP))
+        self.assertEqual(why, 'it adds pkg/new.py and changes the module map %s' % self.MAP)
+        self.repo.git('checkout', '-q', '--detach', base)
+        base = self.commit(self.ALL_TESTS)                  # the base's own map does decide
+        self.assertEqual(self.need(self.NEW, base), (None, [], None))
+
+    def test_a_map_the_base_cannot_use_refuses_all_but_its_repair(self):
+        for level in ('architecture', 'all'):
+            for name, broken in (('missing', {}), ('broken', {self.MAP: '{'})):
+                with self.subTest(level=level, map=name):
+                    base = self.commit(dict(self.kit(level), **broken))
+                    with self.assertRaises(verdict_entry.VerdictError) as cm:
+                        self.need(self.NEW, base)
+                    self.assertIn('the module map the base names cannot be used: ', str(cm.exception))
+                    # the repair is judged by the default test sources, not by the map it brings
+                    self.assertEqual(self.need(dict(self.ALL_TESTS, **self.NEW), base)[1], ['pkg/new.py'])
+                    fixed = dict(self.kit(level, 'other.json'), **self.NEW)
+                    fixed['other.json'] = self.ALL_TESTS[self.MAP]
+                    self.assertEqual(self.need(fixed, base)[1], ['pkg/new.py'])
+                    self.repo.git('checkout', '-q', '--detach', self.repo.initial)
+
+    def test_only_architecture_asks_for_a_map_change_and_leaves_out_art_scripts(self):
+        files = dict(self.ALL_TESTS, **{'art/blender/a.py': 'x = 1\n'})
+        for level, want in (('none', ([], None)), ('architecture', ([], self.MAP)),
+                            ('all', (['art/blender/a.py'], None))):
+            with self.subTest(level):
+                base = self.commit(dict(self.kit(level), **{self.MAP: '{"modules": {}}\n'}))
+                self.assertEqual(self.need(files, base)[1:], want)
+                self.repo.git('checkout', '-q', '--detach', self.repo.initial)
+
+    def test_a_map_change_a_sync_merge_brought_from_main_is_not_the_ranges(self):
+        base = self.commit(dict(self.kit(None), **{self.MAP: '{"modules": {}}\n'}))
+        wt = self.repo.worktree('own')
+        reviewed = self.commit({'notes.txt': 'n\n'}, wt)
+        main = self.commit(self.ALL_TESTS)
+        self.repo.git('merge', '-q', '--no-edit', main, cwd=wt)
+        cfg = kconfig.load_at(self.repo.root, main)
+        rng = '%s..%s' % (reviewed, self.repo.head(wt))
+        self.assertNotEqual(base, main)
+        self.assertEqual(queueing.review_need(self.repo.root, cfg, main, rng), (None, [], None))
 
 
 class HostReaders(unittest.TestCase):

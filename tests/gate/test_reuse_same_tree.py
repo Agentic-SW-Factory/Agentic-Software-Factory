@@ -13,7 +13,7 @@ from kitlib.landing import lander as land
 from kitlib.landing import verdicts
 from kitlib.gate import steps as S
 from kitlib.records import gate_ok
-from tests.gate import test_reuse
+from tests.gate import fixtures, test_reuse
 
 ReuseCase = test_reuse.ReuseCase
 BRANCH = test_reuse.BRANCH
@@ -306,6 +306,7 @@ class SameTree(ReuseCase):
         self.assert_none(out, lander.gate_logs, '--full')
 
     def test_a_strict_tip_reads_no_record(self):
+        self.main = fixtures.strict_list(self.repo)
         path = reuse.STRICT_DEFAULTS[0].replace('**', 'strict.py')
         _, tip = self.select_tip(dict(SRC, **{path: 'x = 1\n'}))
         common, _ = land.repo.common_dir(self.repo.root)

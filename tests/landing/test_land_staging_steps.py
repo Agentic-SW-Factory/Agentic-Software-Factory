@@ -185,6 +185,9 @@ class StrictStagingSteps(StagingBase):
     """A strict branch landing onto staging: strict_escalate makes it fresh before the merged gate
     reads staging_gate, so every selected step runs."""
 
+    def on_main(self):
+        self.main = fixtures.strict_list(self.repo)
+
     def land_strict(self, tip):
         self.said[:] = []
         common, why = repomod.common_dir(self.repo.root)

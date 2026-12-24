@@ -1,18 +1,22 @@
-"""Design before source (docs/guard-rules.md `design-first`): in a linked worktree, a source write, to a new file or an
-existing one, passes only when a record the branch holds pulled carries a design approval (`design_by`) whose
+"""Design before source (docs/guard-rules.md `design-first`): in a linked worktree, a source write the review level
+holds (`"repo".review` of the main checkout: at `all` any, at `architecture` one that creates a source file, at `none`
+none) passes only when a record the branch holds pulled carries a design approval (`design_by`) whose
 `## Design` is still the text approved, by a reviewer other than the agent writing (opener.record_approval). The
 records alone decide: the guard reads the store on every such write, with no cache, no transcript and no file in the
 git dir. A branch that holds a design pull (`design:`) is held until it claims the scope. A test or a doc write is not
 held, and neither is the coordinator's own session."""
 import json
 import os
+import types
 import unittest
 from unittest import mock
 
-from kitlib.guard import context
+import kitlib.config as kconfig
+from kitlib.guard import context, design_first
 from kitlib.backlog import opener
 from kitlib.guard.design_first import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD, STORE_UNREAD_INSTEAD
 
+from tests import gitfixture
 from . import world as W
 from .claudehost import decide
 from .world import event
@@ -22,10 +26,11 @@ AID = 'a1b2c3d4e5f60718a'                   # the analyst who reviewed the desig
 BUILDER = 'a0335183081908f5a'               # world.event's subagent id
 
 
-class DesignFirst(unittest.TestCase):
+class Case(unittest.TestCase):
+    LEVEL = 'all'                           # the main checkout's "repo".review; None: unset
 
     def setUp(self):
-        self.w = W.World()
+        self.w = W.World({'repo': dict({'name': 'demo'}, **({'review': self.LEVEL} if self.LEVEL else {}))})
         self.addCleanup(self.w.cleanup)
         self.git_dir = os.path.join(self.w.main, '.git', 'worktrees', 'wt')
         self.w.approve_wt = False               # the world's worktree comes approved
@@ -54,6 +59,9 @@ class DesignFirst(unittest.TestCase):
 
     def passed(self, d):
         self.assertIsNone(d, d and d.reason)
+
+
+class DesignFirst(Case):
 
     def test_a_record_approval_lets_a_source_write_through_and_writes_nothing(self):
         before = sorted(os.listdir(self.git_dir))
@@ -127,7 +135,7 @@ class DesignFirst(unittest.TestCase):
         """Its "gate".docs_only globs are the content paths; code, config and reuse_never paths under them are
         source, judged on the path the filesystem opens (a stream suffix or a trailing dot dropped)."""
         with open(os.path.join(self.w.main, '.kit.json'), 'w', encoding='utf-8') as f:
-            json.dump({'repo': {'name': 'demo'}, 'landing': {'reuse_never': ['video/locked/*']},
+            json.dump({'repo': {'name': 'demo', 'review': 'all'}, 'landing': {'reuse_never': ['video/locked/*']},
                        'gate': {'steps': [{'name': 'scrub', 'always': True, 'cmd': ['x']}],
                                 'docs_only': {'globs': ['video/*/*'], 'steps': ['scrub']}}}, f)
         with self.designs([]):
@@ -181,6 +189,75 @@ class DesignFirst(unittest.TestCase):
                 self.skipTest('no junction or symlink: %s' % e)
         with self.designs([]):
             self.refused(self.write('docs', 'ext', 'x.md'))
+
+
+class Architecture(Case):
+    """A `.kit.json` that does not set the key: only a write that creates a source file is held."""
+    LEVEL = None
+
+    def test_a_new_source_file_is_held_and_nothing_else(self):
+        with self.designs([]):
+            for parts in (('pkg', 'old.py'), ('art', 'a.jpg'), ('art', 'b.glb'), ('pkg', 'data.json'),
+                          ('tests', 'test_new.py'), ('art', 'Blender', 'scene.py')):
+                with self.subTest(parts):
+                    self.passed(self.write(*parts))
+            self.passed(decide(W.bash('mkdir -p pkg/sub', self.w.wt, sub=True), self.w.ctx()))
+            self.assertEqual(self.seen, [])             # the store is not read for them
+            self.refused(self.write('pkg', 'new.py'))
+            self.refused(self.write('art', 'blender', 'lib.js'))
+            self.refused(decide(W.bash('mv pkg/old.py pkg/new.py', self.w.wt, sub=True), self.w.ctx()))
+        with self.designs([('FOO', False, AID, True)]):
+            self.passed(self.write('pkg', 'new.py'))
+
+    def test_a_design_pull_holds_only_new_source(self):
+        with self.designs([('FOO', True, None, False)]):
+            self.passed(self.write('pkg', 'old.py'))
+            self.assertEqual(self.write('pkg', 'new.py').instead, DESIGN_PULL_INSTEAD % 'FOO')
+
+    def test_the_worktrees_own_config_and_a_broken_one_lower_nothing(self):
+        with open(os.path.join(self.w.wt, '.kit.json'), 'w', encoding='utf-8') as f:
+            json.dump({'repo': {'name': 'demo', 'review': 'none'}}, f)
+        with self.designs([]):
+            self.refused(self.write('pkg', 'new.py'))
+            with open(os.path.join(self.w.main, '.kit.json'), 'w', encoding='utf-8') as f:
+                f.write('{')
+            self.refused(self.write('pkg', 'old.py'))       # judged as `all`
+
+
+class NoReview(Case):
+    LEVEL = 'none'
+
+    def test_new_source_passes_and_the_store_is_not_read(self):
+        with self.designs(None, 'no live store'):
+            self.passed(self.write('pkg', 'new.py'))
+        self.assertEqual(self.seen, [])
+
+
+class Level(unittest.TestCase):
+    """design_first.level: the main checkout's config, or its HEAD's when the file is gone."""
+
+    def setUp(self):
+        self.repo = gitfixture.TempRepo()
+        self.addCleanup(self.repo.cleanup)
+
+    def level(self, cfg=None):
+        ctx = types.SimpleNamespace(main_top=lambda _p: self.repo.root,
+                                    config=cfg or (lambda _p: kconfig.load(self.repo.root)))
+        return design_first.level(ctx, self.repo.path('x.py'))
+
+    def test_a_deleted_file_keeps_the_level_until_main_drops_it(self):
+        self.assertEqual(self.level(), 'none')
+        path = self.repo.write('.kit.json', '{"repo": {"name": "demo", "review": "all"}}')
+        self.repo.commit('config', '.kit.json')
+        os.remove(path)
+        self.assertEqual(self.level(), 'all')
+        self.repo.commit('no config', '.kit.json')
+        self.assertEqual(self.level(), 'none')
+
+    def test_what_cannot_be_read_is_all(self):
+        self.assertEqual(self.level(lambda _p: None), 'all')    # no main checkout, or a broken file
+        with mock.patch.object(kconfig, 'load_at', side_effect=kconfig.ConfigError('no HEAD')):
+            self.assertEqual(self.level(), 'all')
 
 
 if __name__ == '__main__':

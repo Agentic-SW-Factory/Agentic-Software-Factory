@@ -1,6 +1,9 @@
 """The guard's `design-first` rule (docs/guard-rules.md): a source write in a linked worktree whose branch has no
-approved design, judged from the backlog records alone (kitlib.backlog.opener: a design pull, a record's design
+approved design, where the repository's review level asks for one (kitlib.config.policy.review_level, by the main
+checkout's config), judged from the backlog records alone (kitlib.backlog.opener: a design pull, a record's design
 approval). kitlib.guard.rules_edit runs it in edit_target. The guard writes nothing for it and reads no transcript."""
+import os
+
 from kitlib import config as kconfig
 from kitlib.git import repo
 
@@ -21,20 +24,45 @@ STORE_UNREAD_INSTEAD = ('no source write passes in this worktree until the backl
                         'coordinator this message.')
 
 
+def level(ctx, target):
+    """The review level `target`'s checkout is held to, read in its main checkout, never in the worktree: `all` when
+    its config cannot be read or no main checkout is found. A `.kit.json` missing from the main checkout's files is
+    read at its HEAD, so deleting it lowers nothing."""
+    cfg = ctx.config(target)
+    try:
+        if cfg is not None and not cfg.found:
+            cfg = kconfig.load_at(ctx.main_top(target), 'HEAD')
+    except kconfig.ConfigError:
+        cfg = None
+    return 'all' if cfg is None else kconfig.policy.review_level(cfg)
+
+
+def creates_source(forms, rels):
+    """True when the write makes a new source file: one of `forms` (its path as named and as opened) is not there and
+    one ends in a source suffix, unless it is an art script (`rels`: them repo-relative, None outside)."""
+    return (any(p.lower().endswith(kconfig.policy.SOURCE_SUFFIXES) for p in forms)
+            and not all(map(os.path.lexists, forms))
+            and not all(r and kconfig.policy.art_script(r) for r in rels))
+
+
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design (docs/guard-rules.md `design-first`):
-    refused for a detached HEAD, a backlog store that cannot be read (opener.branch_designs, read on every such write:
-    no cache; STORE_UNREAD_INSTEAD), and a branch holding a design pull not yet claimed (DESIGN_PULL_INSTEAD).
-    Else opener.record_approval decides (no self-review). Docs, tests and content paths pass (policy.design_exempt,
-    on the path as named and as opened). Known limits: docs/guard-rules.md."""
+    passed at `none`, and at `architecture` unless it creates a source file (creates_source). Else refused for a
+    detached HEAD, a store that cannot be read (opener.branch_designs, uncached; STORE_UNREAD_INSTEAD), and a design
+    pull not yet claimed (DESIGN_PULL_INSTEAD). Else opener.record_approval decides (no self-review). Docs, tests and
+    content paths pass (policy.design_exempt, as named and as opened). Known limits: docs/guard-rules.md."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
         return None
     from .rules_edit import file_key
+    forms = jail.real(target), file_key(target)
     rels = [fwd(p[len(top):]).strip('/').lower() if jail.inside(p, top) else None   # outside its top: source
-            for p, top in ((jail.real(target), jail.real(place.top)), (file_key(target), file_key(place.top)))]
+            for p, top in zip(forms, (jail.real(place.top), file_key(place.top)))]
     from . import gaterole
     if kconfig.policy.design_exempt(rels, lambda: ctx.config(target)) or gaterole.may_allow(event, ctx):
+        return None
+    held = level(ctx, target)
+    if held == 'none' or held == 'architecture' and not creates_source(forms, rels):
         return None
     branch, why = ctx._head_branch(target)[0], 'its HEAD is detached'
     if branch:

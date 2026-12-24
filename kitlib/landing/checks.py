@@ -1,7 +1,8 @@
 """The refusals a landing makes before its merge (docs/gate-landing.md "Landing", steps 2 to
 4; docs/gate-landing-policy.md): the pair and tip checks, the tip's gate record, the selected
-gate's advice, the strict paths, the gate config, the queued verdict and its review, the review
-of each sibling a branch merged (merged_check), the scope check and the owner-only paths. The mixin Checks of kitlib.landing.lander.Lander: it holds no
+gate's advice, the strict paths, the gate config, the queued verdict and its review where the change
+needs one (queueing.review_need), the review of each sibling a branch merged (merged_check), the
+scope check and the owner-only paths. The mixin Checks of kitlib.landing.lander.Lander: it holds no
 state of its own; every attribute is Lander.__init__'s.
 """
 
@@ -18,11 +19,12 @@ from kitlib.backlog import store as smod
 from kitlib.backlog import store_folder, store_open, store_read, store_ref
 from kitlib.backlog.errors import Refusal
 import kitlib.config as kconfig
+from kitlib.config import policy
 from kitlib.config.types import ConfigError
 from kitlib.content import generated, oncommit
-from kitlib.gate import detect, ghactions, reuse, runner, strict_defaults
+from kitlib.gate import detect, ghactions, reuse, runner
 from kitlib.gate import rerun
-from kitlib.landing import carry, verdicts
+from kitlib.landing import carry, queueing, verdicts
 from kitlib.gate import steps as S
 from kitlib.git import cmd, refs, repo
 from kitlib.ownerfiles import rules as ownerrules
@@ -45,8 +47,8 @@ SCOPE_SHOWN = 10        # outside paths a scope-check line names; more are count
 NARROWED_RULES = rmod.Rules('mixed')    # reads every store's `narrowed:` ids (_scope_restore)
 # The strict paths (Lander.strict_check; docs/gate-landing-policy.md "Strict paths"): the globs of this file's
 # STRICT_DEFAULTS, owner-authored, read from the base with `git show` and parsed, never imported
-# from the branch; a base without the file (a repository that is not the kit) has the running
-# kit's list. A branch changing a matching path lands only alone, with a queued verdict at its tip
+# from the branch; a base without the file (a repository that is not the kit) has no strict paths.
+# A branch changing a matching path lands only alone, with a queued verdict at its tip
 # from a strong-tier reviewer who is not its author, and its merged gate runs fresh.
 STRICT_FILE = 'kitlib/gate/strict_defaults.py'
 STRICT_NAME = 'STRICT_DEFAULTS'
@@ -364,14 +366,14 @@ class Checks(object):
 
     def strict_globs(self):
         """`(globs, None)`: STRICT_DEFAULTS as STRICT_FILE holds it at the base (parse_strict;
-        never imported, never read from a branch), or the running kit's list when the base has no
-        such file (a repository that is not the kit); `(None, why)` when it cannot be read."""
+        never imported, never read from a branch), or none when the base has no such file (a
+        repository that is not the kit); `(None, why)` when it cannot be read."""
         base = self.expect_main
         r = self.git('ls-tree', '--name-only', base, '--', STRICT_FILE)
         if r.rc != 0:
             return None, 'git ls-tree %s: %s' % (base[:10], r.err or 'exit %s' % r.rc)
         if not cmd.text(r.out or b'').strip():
-            return tuple(strict_defaults.STRICT_DEFAULTS), None
+            return (), None
         r = self.git('show', '%s:%s' % (base, STRICT_FILE))
         if r.rc != 0:
             return None, 'git show %s:%s: %s' % (base[:10], STRICT_FILE, r.err or 'exit %s' % r.rc)
@@ -467,17 +469,22 @@ class Checks(object):
         return None
 
     def verdict_check(self):
-        """A locked check (docs/gate-landing.md "Landing" step 4), after strict_check: every branch that
-        changes no strict path lands too only with a verdict queued for its tip by a reviewer who
-        is not its author (review_refusal; the tier rule only for a High-risk one), each branch of
-        a batch on its own entry. None, or why not for the first branch, in batch order, that
-        misses (REFUSED, nothing merged)."""
+        """A locked check (docs/gate-landing.md "Landing" step 4), after strict_check: a branch that
+        changes no strict path and needs a review (review_refusal) lands too only with a verdict
+        queued for its tip by a reviewer who is not its author (the tier rule only for a High-risk
+        one), each branch of a batch judged on its own; one that needs none lands without, named in
+        self.unreviewed. None, or why not for the first branch, in batch order, that misses
+        (REFUSED, nothing merged)."""
+        unreviewed = []
         for b, t in self.pairs:
             if b in self.strict_hits:       # strict_check passed it, tier rule and all
                 continue
-            why = self.review_refusal(b, t, strict=False)[0]
+            why, entry, _facts = self.review_refusal(b, t, strict=False)
             if why:
                 return '%s: %s' % (b, why)
+            if entry is None:
+                unreviewed.append(b)
+        self.unreviewed = unreviewed
         return None
 
     def strict_says(self, b):
@@ -489,10 +496,12 @@ class Checks(object):
     def review_refusal(self, b, t, strict):
         """`(why, entry, carry facts)`: why None when the verdict queued for branch `b` lets its
         tip `t` land, with the entry and, for a carried one, the carry's facts; else why not, with
-        None, None. Every landing: an entry that can be used, queued (not marked failed), at `t`
-        (verdict_entry.queued_at), its reviewer not the author (verdicts.is_author). A carried
-        entry (verdicts.carry) lands only when kitlib.landing.carry.check passes again, from the
-        commit reviewed to `t` against self.expect_main. The tier rule (verdicts.tier_why: a
+        None, None. `(None, None, None)`: no verdict is queued for `b` and the change needs none
+        (missing_verdict). An entry that is there is always judged: it can be used, is queued (not
+        marked failed), at `t` (verdict_entry.queued_at), its reviewer not the author
+        (verdicts.is_author). A carried entry (verdicts.carry) lands only when
+        kitlib.landing.carry.check passes again, from the commit reviewed to `t` against
+        self.expect_main. The tier rule (verdicts.tier_why: a
         strong-tier reviewer, whoever built the branch) holds for a High-risk entry and for
         `strict` (a branch that changes a strict path). strict_check keeps the entry and the
         facts for strict_escalate's report; merged_check judges a merged sibling's tip by it."""
@@ -500,6 +509,8 @@ class Checks(object):
         if not common:
             return 'its verdict queue cannot be found: %s' % (why or 'no git common dir'), None, None
         entry, why = verdict_entry.queued_at(common, b, t)
+        if why == verdict_entry.NONE_QUEUED:
+            return self.missing_verdict(t, strict), None, None
         if why:
             return why, None, None
         facts = None
@@ -522,6 +533,31 @@ class Checks(object):
                     'that did not write it' % (entry['reviewer_id'], entry['reviewer'],
                                               entry['author']), None, None)
         return None, entry, facts
+
+    def review_why(self, t, strict):
+        """`(why the change at the tip `t` needs a review, or None; None)`, judged by the base's
+        config and commit from its merge base (queueing.review_need); or `(None, why)` when that
+        cannot be told."""
+        mb, why = refs.merge_base(self.expect_main, t, self.root)
+        if not mb:
+            return None, ('whether it needs a review cannot be told: %s'
+                          % (why or 'no common commit with %s' % self.expect_main[:10]))
+        try:
+            return queueing.review_need(self.root, self.cfg, self.expect_main, '%s..%s' % (mb, t),
+                                        strict)[0], None
+        except verdict_entry.VerdictError as e:
+            return None, 'whether it needs a review cannot be told: %s' % e
+
+    def missing_verdict(self, t, strict):
+        """Why the tip `t`, with no verdict queued for its branch, does not land: it needs a review, or
+        whether it does cannot be told; None when it needs none (review_why)."""
+        need, why = self.review_why(t, strict)
+        return why or (need and '%s: it needs a review: %s' % (verdict_entry.NONE_QUEUED, need))
+
+    def no_review_line(self, b, t):
+        """The REVIEW line of a branch that needs no review and has none, at a landing and a
+        submission."""
+        return 'REVIEW %s %s: none needed ("repo".review %s)' % (b, t, policy.review_level(self.cfg))
 
     def merged_check(self):
         """A locked check (docs/gate-landing.md "Landing" step 4), after verdict_check: each

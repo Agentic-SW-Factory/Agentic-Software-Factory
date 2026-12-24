@@ -297,6 +297,13 @@ class LandSubmitArgs(Case):
         self.assertEqual(kw, {'expect_main': self.fx.initial, 'summary': 'add notes', 'fresh': True,
                               'keep_branch': False, 'wait': 5, 'log_dir': 'L', 'wait_result': False})
 
+    def test_reviewed_by_may_be_absent(self):
+        args = self.submit_args()
+        del args['reviewed_by']
+        with mock.patch.object(submit, 'submit_landing', return_value=G.Outcome(G.OK, ['SUBMITTED kit/a'])) as sub:
+            self.ok('land_submit', **args)
+        self.assertEqual(sub.call_args[0][4], [])
+
     def test_a_taken_submission_notes_one_land_submit_event(self):
         temp = tempfile.mkdtemp(prefix='kit-agent-temp-')
         self.addCleanup(gitfixture.rmtree, temp)

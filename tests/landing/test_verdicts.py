@@ -310,6 +310,9 @@ class ReportLines(unittest.TestCase):
             self.assertIn('the diff adds pkg/mod.py, pkg/old.py:Foo, but the branch has no approved design '
                           'review: %s; nothing was queued' % want, why)
             self.assertTrue(why.endswith(V.DESIGN_INSTEAD), why)
+        self.assertIsNone(V.approval_why([], ('d1', None), 'docs/map.json'))
+        self.assertIn('the diff changes the module map docs/map.json, but the branch has no approved design '
+                      'review', V.approval_why([], None, 'docs/map.json'))
         for said in ('the `## Design` of the record the branch holds pulled', 'design_review_publish with record',
                      'a design that changed needs a fresh review'):
             self.assertIn(said, V.DESIGN_INSTEAD)

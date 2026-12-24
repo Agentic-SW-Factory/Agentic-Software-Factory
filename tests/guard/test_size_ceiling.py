@@ -29,7 +29,8 @@ SLACK_PERCENT = 5
 # raised for Linux paths: a PowerShell word's `\` a separator (ps_path_text), a .NET `/...` path placed, .NET's `\` a name
 # raised by 119 for the kit tool jail: a kit tool that writes is judged by the checkout it acts on (rules_run.kit_writer,
 # kit_tool_dirs, the reader and writer lists; rules_write.kit_stand_in, kit_checkouts; write_jail's pack landing grant)
-TOTAL_CEILING = 19100
+# raised by 28 for the review level design-first reads (design_first.level, creates_source)
+TOTAL_CEILING = 19128
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
@@ -41,7 +42,7 @@ CEILINGS = {
     'commands_nested.py': 616,
     'context.py': 596,
     'delegfile.py': 584,      # a native name's argument read both ways (ps_linux_native), in shell_paths and upstream
-    'design_first.py': 54,    # the design-first rule, out of rules_edit.py: it reads the record's approval alone
+    'design_first.py': 82,    # the design-first rule, out of rules_edit.py: the review level, then the record's approval
     'fallback.py': 537,     # named_text: NAMED matched with PowerShell's smart quotes dropped
     'gaterole.py': 89,
     'hub.py': 407,

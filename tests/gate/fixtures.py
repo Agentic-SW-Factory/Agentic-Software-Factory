@@ -73,6 +73,18 @@ def queue_review(root, branches, tips):
     return queued
 
 
+def strict_list(repo):
+    """Commit the kit's own strict list to main of `repo` and push it, as only a base that holds the
+    file has strict paths (docs/gate-landing-policy.md "Strict paths"): the new main."""
+    from kitlib.gate import strict_defaults
+    from kitlib.landing import checks
+    with open(strict_defaults.__file__, encoding='utf-8') as f:
+        repo.write(checks.STRICT_FILE, f.read())
+    main = repo.commit('strict list', checks.STRICT_FILE)
+    repo.git('push', '-q', 'origin', 'main')
+    return main
+
+
 def test_env():
     """The fixture's git environment without the Claude Code and machine lock variables: what the
     gate's steps and git writes get in a test. KIT_PINNED is `live`: a tools/gate.py or land.py a

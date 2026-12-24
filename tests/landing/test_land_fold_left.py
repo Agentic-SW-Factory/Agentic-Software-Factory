@@ -21,9 +21,11 @@ class Left(FoldCase):
         self.left_out('kit/two', review=False)
 
     def test_a_strict_unit_is_left(self):
+        self.main = fixtures.strict_list(self.repo)
         self.left_out('lands alone, never in a batch', files={'two': {STRICT: 'x = 1\n'}})
 
     def test_a_strict_landing_folds_nothing(self):
+        self.main = fixtures.strict_list(self.repo)
         a = self.queued(['one'], files={'one': {STRICT: 'x = 1\n'}}, review=False)
         self.queue('kit/one', a.tips[0])        # a strong-tier review
         b = self.queued(['two'])

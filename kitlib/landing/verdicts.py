@@ -33,7 +33,7 @@ is not the reviewer_model stated (model_mismatch_why), nothing written; Reviewer
 when add() is given what the reviewer's transcript says (seen_verdicts, the host's reader) and its
 final report says SEND BACK or has no `Verdict:` line, or a transcript found cannot be read
 (reviewer_verdict_why), or it does not name the tip (tip_why), or the report's `Checks:` and `Done-when:` lines, the follow-ups or the
-branch's design review for a new source file or class fail (checks_why, done_when_why,
+branch's design review for a new source file or class, or a module map change, fail (checks_why, done_when_why,
 follow_up_why, approval_why), nothing written;
 LightReview (a BadEntry)
 when add() is given a High-risk verdict whose reviewer_model is not a strong-tier model (tier_why),
@@ -64,6 +64,7 @@ import secrets
 import time
 
 from kitlib.fs import replace as fsreplace
+from kitlib.config import policy
 from kitlib.landing import carry as carrymod
 from kitlib.git import batch as gitbatch
 from kitlib.git import cmd as gitcmd
@@ -100,7 +101,8 @@ class ReviewerSaid(ve.BadEntry):
     """The reviewer's final report says SEND BACK, has no `Verdict:` line, or its transcript was
     found and cannot be read (reviewer_verdict_why); it has no full `Checks:` line (checks_why) or
     reports a Done-when item UNMET under a plain LAND (done_when_why); the follow-ups are wrong
-    (follow_up_why); or a new source file or class has no approved design review (approval_why).
+    (follow_up_why); or a new source file or class, or a module map change, has no approved design
+    review (approval_why).
     Its text ends with an Instead: line. Nothing was read or written."""
 
 
@@ -634,18 +636,18 @@ DESIGN_INSTEAD = ('Instead: the design goes in the `## Design` of the record the
                   'with record); a design that changed needs a fresh review')
 
 
-def approval_why(new, approval):
-    """Why add() refuses a range that adds a new non-test source file or class (`new`,
-    new_sources()), or None: `approval`, design_approval() of the branch, names no approving design
-    review (None: none was read). Pure."""
-    if not new:
+def approval_why(new, approval, map_path=None):
+    """Why add() refuses a range that needs a design, or None: one that adds a new non-test source
+    file or class (`new`) or changes the module map (`map_path`), both as queueing.review_need lists
+    them, while `approval`, design_approval() of the branch, names no approving design review
+    (None: none was read). Pure."""
+    if not (new or map_path):
         return None
     why = 'no design review was read' if approval is None else approval[1]
     if why is None:
         return None
-    shown = ', '.join(new[:5]) + (' and %d more' % (len(new) - 5) if len(new) > 5 else '')
-    return 'the diff adds %s, but the branch has no approved design review: %s; nothing was queued\n%s' % (
-        shown, why, DESIGN_INSTEAD)
+    return 'the diff %s, but the branch has no approved design review: %s; nothing was queued\n%s' % (
+        policy.change_says(new, map_path), why, DESIGN_INSTEAD)
 
 
 def design_approval(root, branch):
@@ -772,7 +774,7 @@ def new_sources(cwd, rng, exts, is_test, types, main=None):
         return files, added, removed
     files, added, removed = scan(base)
     mb, _ = refs.merge_base(tip, main, cwd) if main else (None, None)
-    if mb:
+    if mb and mb != base:
         own_files, own_added, _ = scan(mb)
         files &= own_files
         added &= own_added
@@ -966,7 +968,7 @@ def head_of(common_dir, branch):
 
 
 def add(common_dir, entry, now=None, seen=None, said=None, follow_ups=None, new=None,
-        approval=None):
+        approval=None, map_path=None):
     """Queue `entry` (the GIVEN_KEYS; nothing else) for its branch, replacing an entry already
     queued for it: `(path, stored entry)`. The tip must be `refs/heads/<branch>` in the repository
     whose common dir is `common_dir`, else TipMismatch. A self-review, of any risk, is SelfReview
@@ -977,9 +979,9 @@ def add(common_dir, entry, now=None, seen=None, said=None, follow_ups=None, new=
     that does not name the tip (tip_why), one with no `Checks:` line or one lacking a CODE_CHECKS id (checks_why), and a plain LAND over a
     Done-when item it reports UNMET (done_when_why). `follow_ups`: `{id: (state, open, closes)}` of
     each --follow-up, `closes` what the branch's landing does to it (follow_up_why), None
-    not checked. `new`: new_sources() of the range, None not
-    checked; when it lists any, `approval` (design_approval() of the branch) must name an approving
-    design review (approval_why). Each refusal is ReviewerSaid. A High-risk
+    not checked. `new` and `map_path`: what the range adds and changes that needs a design
+    (queueing.review_need), `new` None not checked; when either is set, `approval`
+    (design_approval() of the branch) must name an approving design review (approval_why). Each refusal is ReviewerSaid. A High-risk
     verdict whose reviewer_model is not a strong-tier model is
     LightReview (tier_why); when it needs hosts.json "tiers" and they cannot be read, VerdictError
     (a configuration fault: nothing queued). Nothing seen or said is stored. `now`: a datetime for
@@ -996,7 +998,7 @@ def add(common_dir, entry, now=None, seen=None, said=None, follow_ups=None, new=
     for why in ((reviewer_verdict_why(entry, said) or tip_why(entry, said)
                  or checks_why(entry, said) or done_when_why(entry, said)) if said else None,
                 follow_up_why(entry, follow_ups) if follow_ups is not None else None,
-                approval_why(new, approval) if new is not None else None):
+                approval_why(new, approval, map_path) if new is not None else None):
         if why:
             raise ReviewerSaid(why)
 

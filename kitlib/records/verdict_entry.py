@@ -70,6 +70,9 @@ DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
 TEXT_KEYS = ('reviewer', 'reviewer_model', 'reviewer_id', 'author', 'session')
 UTC_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 RANGE_TIP_RE = re.compile(r'^[0-9a-f]{7,64}$')
+# queued_at's answer when the branch has no entry: the only one a landing may waive, when the change needs no review.
+NONE_QUEUED = ('it lands only with a queued verdict (tools/verdict.py add), and none is '
+               'queued for it')
 RETRIES = 5                 # tries of a read, replace or remove while it fails with PermissionError
 RETRY_SLEEP = 0.2           # seconds between them
 # RETRIES as a wait for kitlib.fs.replace: try k starts at least k-1 pauses in, so the last (at
@@ -158,15 +161,14 @@ def load(path, branch):
 def queued_at(common_dir, branch, tip):
     """`(entry, None)` when the entry of `branch` in the queue of `common_dir` is queued (not
     marked failed) at exactly `tip`; else `(None, why)`, in the landing's words (an entry that
-    cannot be used, none, one marked failed, one given at another tip). Who reviewed it, and a
+    cannot be used, NONE_QUEUED, one marked failed, one given at another tip). Who reviewed it, and a
     carry, are the caller's to judge (kitlib.landing.checks, Lander.review_refusal)."""
     try:
         entry = load(entry_path(common_dir, branch), branch)
     except VerdictError as e:
         return None, 'its verdict entry cannot be used: %s' % e
     if entry is None:
-        return None, ('it lands only with a queued verdict (tools/verdict.py add), and none is '
-                      'queued for it')
+        return None, NONE_QUEUED
     if entry['state'] != QUEUED:
         return None, ('its verdict entry is marked %s (%s): queue it again with tools/verdict.py '
                       'add' % (entry['state'], entry['last_result'] or 'no reason given'))

@@ -17,19 +17,20 @@
       "Gate reuse"). The merged gate runs the steps the merge's diff selects, in their cmd form;
       a merge that changes a gate config file runs every step in full once (ARCHITECTURE.md
       "What a landing runs"). No flag makes a landing --full.
-      Every branch lands only with a verdict queued for its tip (tools/verdict.py add, or carried
+      A branch that needs a review ("repo".review, docs/gate-landing-policy.md "Which changes need
+      a review") lands only with a verdict queued for its tip (tools/verdict.py add, or carried
       to it over main merges by tools/verdict.py carry and checked again here) by a reviewer who
       is not its author (docs/gate-landing.md "Landing" step 4), strong-tier for a High-risk verdict
       (kitlib/landing/verdicts.py tier_why). A branch that changes a strict path
       (kitlib/gate/strict_defaults.py, read from main) lands alone, its reviewer strong-tier, and
       its merged gate runs fresh whatever was passed (docs/gate-landing-policy.md "Strict paths").
       --submit: the same landing, started detached and windowless; prints a REVIEW line for each
-      branch with a verdict queued at its tip, then the last line, SUBMITTED ... wait: <the
-      gate.py wait-result command that waits for its result record>, and exits 0. It needs one
-      --reviewed-by per branch, before --submit, in --expect-tip's order: the reviewer id of its
-      verdict queued at its tip. Missing or miscounted: USAGE (2) with an `Instead:` line, the
-      command with the queued ids; an id that is not the reviewer, or no verdict queued at the
-      tip: REFUSED (4); nothing written (docs/gate-landing.md "Submitting a landing").
+      branch with a verdict queued at its tip, or needing none, then the last line, SUBMITTED ...
+      wait: <the gate.py wait-result command that waits for its result record>, and exits 0. It needs one
+      --reviewed-by per branch with a verdict queued, before --submit, in --expect-tip's order: the
+      reviewer id of that verdict. Missing or miscounted: USAGE (2) with an `Instead:` line, the
+      command with the queued ids; an id that is not the reviewer, or no verdict where one is
+      needed: REFUSED (4); nothing written (docs/gate-landing.md "Submitting a landing").
       --wait-result (before --submit): once SUBMITTED is printed, wait for the landing to end
       and print its outcome lines, then each branch's RESULT line and record as gate.py
       wait-result prints them; the exit code is the last record's (kitlib.landing.submit.follow).
@@ -38,8 +39,9 @@
       read-only: the landing lock's holder and the landings in the machine lock's queue
   land.py BRANCH [BRANCH ...] --check-strict [-C DIR]
       read-only, before a reviewer is picked: per branch, `STRICT <branch>: <paths>: ...` (its
-      reviewer must be strong-tier, and it lands alone) or `NOT STRICT <branch>: ...`, by the
-      matcher a landing refuses by, against <remote>/<main> as last fetched; no lock, no verdict
+      reviewer must be strong-tier, and it lands alone) or `NOT STRICT <branch>: ...`, then `REVIEW
+      NEEDED <branch>: <why>` or `NO REVIEW NEEDED <branch>`, by the rules a landing refuses by,
+      against <remote>/<main> as last fetched; no lock, no verdict
   land.py --sweep-landed [--apply] [-C DIR]
       the same cleanup for every branch main already contains (docs/gate-landing-policy.md "Branch cleanup");
       a dry run names what would go, --apply cleans up
@@ -123,7 +125,7 @@ def parser():
     p.add_argument('--log-dir', help='where the merged gate\'s logs go')
     p.add_argument('--queue', action='store_true', help='print the landing lock and queue; land nothing')
     p.add_argument('--check-strict', action='store_true',
-                   help='say whether each BRANCH changes a strict path; land nothing')
+                   help='say whether each BRANCH changes a strict path and needs a review; land nothing')
     p.add_argument('--keep-branch', action='store_true',
                    help='after landing, keep the remote branch, the worktree and the local branch')
     p.add_argument('--sweep-landed', action='store_true',
@@ -131,8 +133,8 @@ def parser():
     p.add_argument('--apply', action='store_true', help='--sweep-landed: clean up, not a dry run')
     p.add_argument('--reviewed-by', dest='reviewed_by', action='append', default=[],
                    metavar='REVIEWER_ID',
-                   help='--submit: the reviewer id of each BRANCH\'s verdict queued at its tip, '
-                        'in the same order (required)')
+                   help='--submit: the reviewer id of the verdict of each BRANCH that has one queued, '
+                        'in the same order')
     p.add_argument('--wait-result', dest='wait_result', action='store_true',
                    help='--submit: then wait for the landing\'s result and print it, as '
                         'gate.py wait-result does, after the landing\'s own outcome lines')
