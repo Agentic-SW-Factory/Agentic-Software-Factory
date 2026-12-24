@@ -23,8 +23,9 @@ it was and is proved with the existing Windows suite.
     `kitlib/machinesetup/procwatch.py`. Risk High (networking).
 16. **Docs, the rest.** The owner setup docs' Linux blocks, and sorting the docs that mention
     PowerShell: most are Windows-internal and should say so.
-17. **CI legs.** Stage 1 is built: `.github/workflows/kit-ci.yml`, one job `linux` on the owner's
-    self-hosted runner labelled `kit-ci`, runs the ratchet (tools/ci_ratchet.py; docs/test-tools.md
+17. **CI legs.** Stage 1 is built: `.github/workflows/kit-ci.yml`, one job `linux` on
+    GitHub-hosted `ubuntu-24.04` (pinned: `ubuntu-latest` moves to 26.04, whose systemd changes
+    `systemctl --user`), runs the ratchet (tools/ci_ratchet.py; docs/test-tools.md
     "Platform markers and the ratchet") on every push to `kit/**` and `main`, under `python3.14`
     with a throwaway git identity in its environment, then prints the containment tier and fails
     when the run left a `pmkit-*` user unit or a python3 process behind
@@ -32,12 +33,11 @@ it was and is proved with the existing Windows suite.
     (docs/gate-run.md "The workflow contract"), diff-selected: by the owner's call no self-hosted
     Windows job is added. CI adds only strictness: nothing in the landing path reads `kit-ci.yml`'s
     runs until the owner says so (docs/gate-run.md "Owner steps"). Still open: the Linux leg moves
-    to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile. Its live
-    proof is done: green run 51187979593 and red run 51096768825 (attempt 2), with the runner
-    delegating cgroups (`containment: strong (S1)`). On trial beside it, to replace the runner
-    box: a second job `linux-hosted` on GitHub-hosted `ubuntu-24.04` (pinned: `ubuntu-latest`
-    moves to 26.04, whose systemd changes `systemctl --user`), with `continue-on-error: true`.
-    Before the same three steps it sets up python3.14 (`actions/setup-python`), runs the
+    to `tools/kit_tests.py`, then to `gate.py --full` with a CI lock profile.
+    CI covers Ubuntu 24.04 only; 26.04 is a manual `python tools/linux_vm.py run` on
+    `kit-linux-ref` ("Running tests on the reference VM" below), and code that differs between
+    the two (`no_expand`, kitlib/platform/linux/contain_cgroup.py) can break there with CI green.
+    Before the three steps the job sets up python3.14 (`actions/setup-python`), runs the
     delegation root step (docs/machine-setup.md "Linux", step 2) under sudo with the stock
     `/usr/bin/python3`, and installs tmux. The three steps run as an account the setup makes,
     `kitci`, in its own copy of the checkout: the image keeps a `sudo` of the runner user
@@ -45,10 +45,11 @@ it was and is proved with the existing Windows suite.
     refuses; to `kitci` it is another user's process. The setup makes `kitci` the kit user and
     keeps it lingering, and restarts its user manager to wait until that is up. The steps reach
     `kitci` through the job's default shell, a wrapper the setup writes that passes only named
-    environment variables. Its first run on main is judged against the `linux`
-    job of that run: the same containment tier, "leftovers: none", and the same test count or
-    each difference named by its skip reason. Only then does the self-hosted job go. Red
-    proof: the red run above (the ratchet step is unchanged).
+    environment variables. Its live proof: green run 51416301372 (`containment: strong (S1)`).
+    Red proof: run 51096768825 (attempt 2), on the earlier self-hosted runner job. The hosted
+    job's red run 51367403503 came before the `as-kitci` wrapper: no red has been seen through
+    the wrapper as of 2026-12-24. On 2026-12-22 run 51187979593, on the self-hosted runner `kit-ci-runner` of that time,
+    printed `containment: strong (S1)`.
 
 ## Other open work
 
@@ -86,7 +87,7 @@ Each is a manual run on a Linux machine (the reference VM below) until CI covers
   lock status shows it as such. No proof claims strong containment in a container.
 
 Before each backend slice lands, a manual run of `tools/ci_ratchet.py` at the branch tip on the
-reference VM (Ubuntu 24.04, systemd, the delegation drop-in) and on one weak-mode box or container.
+reference VM (Ubuntu 26.04, systemd, the delegation drop-in) and on one weak-mode box or container.
 A VM on the owner's machine is outside the lock's view, so the VM run books the machine lock from the
 host as heavy.
 
@@ -95,9 +96,7 @@ After each Claude Code update, re-run the tree-kill probe: the kit's detach and 
 Inferred from the Claude Code 2.1.323 bundle, not yet seen live (the live proof, slice 15):
 its Linux messaging address, a Unix socket under a `cc-socks` folder (`peer.SOCK_DIRS`,
 `SOCK_NAME`), and its `procStart`, a `ps -o lstart` text. Unknown, to probe: its
-managed settings path (`/etc/claude-code`, machine setup step 5). Seen live: the owner's
-self-hosted runner delegates cgroups to the runner user, as run 51187979593 printed
-`containment: strong (S1)` (slice 17).
+managed settings path (`/etc/claude-code`, machine setup step 5).
 
 ## Running tests on the reference VM
 
