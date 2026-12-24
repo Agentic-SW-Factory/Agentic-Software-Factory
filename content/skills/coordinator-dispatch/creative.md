@@ -48,13 +48,10 @@ Read from skill `coordinator-dispatch`, "The brief".
   named: you name the real lever and re-dispatch, or decide it and note why. Two flat rounds in a row
   is "the hard stop": the consultant gets the best round and its open list to accept (none running:
   you decide and note it). The builder's brief carries the "Visual loop" section of that file.
-- Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, and each piece of owner art guidance, as it works, into the pm-kit-creative repo's knowledge/asset-generation/lessons/ (the file chosen by its INDEX.md "Adding a lesson"), unless a file there already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
-- Creative library (knowledge/asset-generation/LIBRARY.md, pm-kit-creative). The brief names the library
-  folder and category (path unknown: skip this block, say so). The builder reads that category's session
-  records (dated notes; the rules for making art are the pack's lessons tree, which wins), searches entries
-  before generating, then adds what it keeps, with entries, and one session record. No data root: read only; follows LIBRARY.md's "Lessons" fall-back.
-- A category improves by the Art team flow above, run per area, with the flat-round stop and the
-  consultant's best-round gate unchanged; the category's final round goes to the owner to judge
-  ("until satisfied"), and its slice record notes "satisfied" and the date. One slice record per
-  category, filed when it starts; order: concept and critique, image, sound, 3D, rigging, tech
-  art, video (the owner may change it).
+- Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, each reusable lesson learnt while building, and each piece of owner art guidance, as it works, into the pm-kit-creative repo's knowledge/asset-generation/lessons/ (the file chosen by its INDEX.md "Adding a lesson"), unless a file there already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
+- Creative library (knowledge/asset-generation/LIBRARY.md, pm-kit-creative; owner rule `art.pool-from-real-work`).
+  Its folder is the repo's add-only `guard.data_roots` entry (`.kit.json`), or the one the brief names.
+  The builder reads the session records of the categories it works in (dated notes; the pack's lessons
+  tree wins) and searches entries before generating, then adds, as it makes them, what a future project
+  can reuse (models, rigs, sounds, music, scripts, shaders, rendering code), by LIBRARY.md, and one
+  session record. No data root: read only; follows LIBRARY.md's "Lessons" fall-back.
