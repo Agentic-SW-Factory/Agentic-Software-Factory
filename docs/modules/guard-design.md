@@ -4,7 +4,7 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 
 ## Contract
 
-- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it. Design-first reads the records the branch holds pulled (their design approval) on every guarded source write (a doc, a test or a content path the gate's `docs_only` names is no source): no cache, no transcript, no file in a git dir.
+- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it. Design-first judges what the main checkout's `"repo".review` asks (`none`: nothing; `architecture`: a write that creates a source file; `all`: every source write; a config it cannot read counts as `all`) and reads the records the branch holds pulled (their design approval) on each write it judges (a doc, a test or a content path the gate's `docs_only` names is no source): no cache, no transcript, no file in a git dir.
 - **It never answers allow.** A call is denied, asked about (deny on a host with no ask), warned about, or passed in silence. A crash, a payload it cannot read or a state it cannot place fails closed.
 - **A refusal names the command to use instead**, with kit paths filled in, and is written to the refusal log.
 - **Command lines are read as commands.** Bash, PowerShell and cmd are tokenized into what runs; the rules judge that. A line the parser cannot read goes to the fallback's patterns, and the kept rules still judge its text.
