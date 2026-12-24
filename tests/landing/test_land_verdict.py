@@ -11,10 +11,12 @@ import unittest
 
 from kitlib import config as kconfig
 from kitlib import gate as G
+from kitlib.gate import runner
 from kitlib.landing import lander as land
 from kitlib.landing import verdicts
-from kitlib.records import verdict_entry
+from kitlib.records import gate_ok, verdict_entry
 from tests.landing import test_land_strict
+from tests.landing.test_land_submit import SubmitCase
 
 StrictCase = test_land_strict.StrictCase
 BRANCH = test_land_strict.BRANCH
@@ -40,7 +42,7 @@ class VerdictCase(StrictCase):
 class WhoNeedsAVerdict(VerdictCase):
     """Lander.verdict_check with nothing queued, by the level the BASE's `.kit.json` sets."""
 
-    def level(self, level, drop=()):
+    def level(self, level):
         repo = {'review': level} if level else {}
         self.on_main({'.kit.json': json.dumps({'gate': self.GATE, 'repo': repo, 'modules': {'map': MAP}})},
                      'level %s' % level)
@@ -204,15 +206,31 @@ class Batch(VerdictCase):
         self.assertFalse([l for l in out.lines if l.startswith('WARNING: ')], out.lines)
 
 
-class NoReviewAndNoChecks(VerdictCase):
-    """A repository with no gate of its own, and none the kit can detect."""
+class NoReviewAndNoChecks(SubmitCase):
+    """A fresh repository: no `.kit.json`, no strict list, and no stack the gate can detect."""
     GATE = None
-    KIT = {'repo': {'review': 'none'}}
+    GATE_TIPS = REVIEW_TIPS = False     # the branch gate's own record, and no verdict
 
-    def test_it_lands_with_a_warning(self):
-        _, tip = self.plain()
-        _, out, _ = self.land_it(BRANCH, tip)
+    def test_it_submits_and_lands_with_a_warning(self):
+        os.remove(self.repo.path('.kit.json'))
+        self.main = self.repo.commit('no config', '.kit.json')
+        self.repo.git('push', '-q', 'origin', 'main')
+        art = 'handoff/body_look_local/round3/'
+        wt, tip = self.branch('feature', {art + 'look.jpg': 'j\n', art + 'body.glb': 'g\n',
+                                          art + 'README.md': 'r\n', art + 'build_look.py': 'x = 1\n'})
+        gated = runner.branch_gate(wt, book_kw=self.book_kw, log_dir=self.logs)
+        self.assertEqual((gated.code, gated.verdict), (G.OK, runner.NO_CHECKS), gated.lines)
+        self.assertFalse(gate_ok.read(wt, tip)[0]['full'])
+        sent, detach = self.submit([BRANCH], [tip], reviewed_by=[], expect_main=self.main)
+        self.assertEqual(sent.code, G.OK, sent.lines)
+        line = 'REVIEW %s %s: none needed ("repo".review none)' % (BRANCH, tip)
+        self.assertEqual(sent.lines[0], line)
+        said = []
+        out = self.lander(BRANCH, self.main, tip, say=said.append, submitted=self.restored(
+            sent, detach, [BRANCH], [tip], expect_main=self.main)).run()
         self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.remote_main(), out.merge)
+        self.assertIn(line, said)
         self.assertEqual([l for l in out.lines if 'no review' in l], [
             'WARNING: %s landed with no review and no checks: give this repository a gate ("gate" in '
             '.kit.json)' % BRANCH])

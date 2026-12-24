@@ -715,7 +715,7 @@ def _patch_path(row, side):
 def new_sources(cwd, rng, exts, is_test, types, main=None):
     """The new non-test source files and classes the range `rng` (`<base>..<tip>`) adds, sorted:
     `<path>` for a file the diff adds (status A of `git diff --name-status --find-renames
-    <base>...<tip>`; a rename is not one) ending in one of `exts`, `<path>:<Name>` for a type an
+    <base>...<tip>`; a rename is not one) ending in one of `exts`, case ignored, `<path>:<Name>` for a type an
     added line of such a file declares (`git diff --no-renames`) whose name no removed line of the
     diff declares (a moved class is not new). A path `is_test(path)` is true of is left out (the
     caller passes the repo module map's ModuleMap.is_test_source). `types`: `(suffix, regex)`
@@ -733,11 +733,11 @@ def new_sources(cwd, rng, exts, is_test, types, main=None):
             raise ve.VerdictError('the range %s: %s' % (rng, why))
 
     def source(p):
-        return p if p and p.endswith(tuple(exts)) and not is_test(p) else None
+        return p if p and p.lower().endswith(tuple(exts)) and not is_test(p) else None
 
     def type_name(path, line):
         for suffix, rx in types:
-            if suffix is None or path.endswith(suffix):
+            if suffix is None or path.lower().endswith(suffix):
                 m = rx.match(line)
                 return m.group(2) if m else None
         return None

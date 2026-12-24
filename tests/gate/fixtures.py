@@ -48,10 +48,11 @@ REVIEW = {'verdict': 'LAND', 'risk': 'Low', 'reviewer': 'pm-kit:reviewer',
 
 def queue_review(root, branches, tips):
     """A LAND verdict (REVIEW, by a reviewer who is not the author) queued for each branch of
-    `branches` at its tip of `tips` (one each, or lists, as a batch's --expect-tip): every landing
-    needs one (docs/gate-landing.md "Landing" step 4). Only for a branch with no entry at all and whose head
-    is that tip: an entry a test wrote is never replaced, and a tip that is not the branch's head
-    (a landing the test means to refuse earlier) gets none. The branches queued."""
+    `branches` at its tip of `tips` (one each, or lists, as a batch's --expect-tip): a change
+    that needs a review lands only with one (docs/gate-landing.md "Landing" step 4). Only for a
+    branch with no entry at all and whose head is that tip: an entry a test wrote is never
+    replaced, and a tip that is not the branch's head (a landing the test means to refuse earlier)
+    gets none. The branches queued."""
     from kitlib.landing import verdicts
     from kitlib.records import verdict_entry
     from kitlib.git import repo as repomod

@@ -45,7 +45,7 @@ def main(argv):
                 raise SystemExit('land_child: stdin closed before go')
             return runner.merged_gate(lander.root, lander.cfg, lander.expect_main,
                                       log_dir=a['logs'], book_kw=book_kw, slot=lander.slot)
-    queue_review(a['repo'], a['branch'], a['expect_tip'])     # every landing needs a verdict
+    queue_review(a['repo'], a['branch'], a['expect_tip'])     # for a change that needs a review
     out = land.Lander(a['repo'], a['branch'], a.get('expect_main'), a['expect_tip'],
                       wait_s=a.get('wait', 0), git_env=dict(os.environ), book_kw=book_kw,
                       log_dir=a['logs'], merged_gate=held).run()

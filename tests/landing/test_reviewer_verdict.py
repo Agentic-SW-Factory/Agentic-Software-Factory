@@ -540,6 +540,9 @@ runpy.run_path(entry, run_name='__main__')
         t3 = self.repo.commit('spaced', 'lib/my mod.py', cwd=wt)
         self.assertEqual(self.new('%s..%s' % (t2, t3)),
                          ['lib/my mod.py', 'lib/my mod.py:Spaced'])
+        self.repo.write('lib/Upper.PY', 'class Loud:\n    pass\n', root=wt)
+        t4 = self.repo.commit('upper case', 'lib/Upper.PY', cwd=wt)
+        self.assertEqual(self.new('%s..%s' % (t3, t4)), ['lib/Upper.PY', 'lib/Upper.PY:Loud'])
         with self.assertRaises(VE.VerdictError):
             self.new('nosuch..%s' % t2)
 

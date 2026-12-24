@@ -19,7 +19,7 @@ Part of docs/gate.md (the index).
 - **No review needed**: the branch lands on its gate, with no verdict entry and no `--reviewed-by`, and the landing and the submission print `REVIEW <branch> <tip>: none needed ("repo".review <level>)`. An entry that is queued all the same is judged in full: failed, stale or the author's own, it refuses.
 - **Review needed and none queued**: REFUSED, `<branch>: it lands only with a queued verdict (tools/verdict.py add), and none is queued for it: it needs a review: <why>`. When git or the map gives no answer the landing is REFUSED and `verdict.py add` is NOT DONE.
 - **No review and no checks**: when the merged gate found no check to run, the landing adds `WARNING: <branch> landed with no review and no checks: give this repository a gate ("gate" in .kit.json)`.
-- **Not seen**: `export class` and `export interface`, Go `type X struct`, Rust `pub struct` in an existing file; a language outside the suffixes (`.jsx`, `.mjs`, `.vue`, `.rb`, `.php`, `.swift`, `.sh` and others); source named as a test or put in a `blender` folder; a rewrite git reads as a rename.
+- **Not seen**: `export class` and `export interface`, Go `type X struct`, Rust `pub struct` in an existing file; a language outside the suffixes (`.jsx`, `.mjs`, `.vue`, `.rb`, `.php`, `.swift`, `.sh` and others); source named as a test or put in a `blender` folder; a rewrite git reads as a rename; a file renamed from a test name, a `blender` folder or a non-source name to a source path, where it declares no class.
 
 ### Strict paths
 

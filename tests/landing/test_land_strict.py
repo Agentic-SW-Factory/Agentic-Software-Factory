@@ -75,10 +75,12 @@ class StrictCase(test_land.LandCase):
 class NeedsAVerdict(StrictCase):
     def test_a_strict_change_with_no_queued_verdict_is_refused_at_every_level(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n', 'a.py': 'a\n'})
-        self.on_main({'.kit.json': json.dumps({'gate': self.GATE, 'repo': {'review': 'none'}})})
-        _, out, _ = self.land_it(BRANCH, tip)
-        self.assert_refused(out, '%s changes strict path %s' % (BRANCH, STRICT),
-                            'none is queued for it: it needs a review: it changes a strict path')
+        for level in ('none', 'architecture', 'all'):
+            with self.subTest(level):
+                self.on_main({'.kit.json': json.dumps({'gate': self.GATE, 'repo': {'review': level}})})
+                _, out, _ = self.land_it(BRANCH, tip)
+                self.assert_refused(out, '%s changes strict path %s' % (BRANCH, STRICT),
+                                    'none is queued for it: it needs a review: it changes a strict path')
 
     def test_a_verdict_from_a_model_below_the_strong_tier_is_refused(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n'})
