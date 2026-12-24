@@ -50,12 +50,18 @@ repository's own work item (its daily red), and each new tip meets it again unti
 
 The records are written atomically (kitlib.fs.atomic) and only by the run holding the promote
 lock (kitlib.staging.promote.lock_for), the hub job's `announced` mark included.
+
+Blocked is what keeps a promotion refused before its gate, which is no attempt and holds no tip:
+one file (BLOCKED_FILE) beside the promote lock, under the same lock, with the streak of the
+latest refusal's reason.
 """
 import datetime
 import json
 import os
+import re
 
 from kitlib.fs import atomic
+from kitlib.fs import replace
 
 SCHEMA = 1
 FILE = 'promote.json'
@@ -68,6 +74,9 @@ ENDS = ('done', 'red', 'behind', 'refused', 'diverged', 'failed', 'error', 'mach
         SKIPPED)
 HOLDS = ('red', 'refused', 'diverged', 'failed', 'error', STANDING)
 ANNOUNCE = ('red', 'refused', 'diverged', 'failed', 'error')
+BLOCKED_FILE = 'kit-staging-refused.json'
+REFUSED_RUNS = 3        # refusals of one reason in a row before it is announced (about 30 min)
+LINE_MAX = 400          # characters of a refusal kept
 HUNTING = 'hunting'     # a culprit hunt's verdict while it runs (kitlib.staging.culprit)
 
 
@@ -109,6 +118,7 @@ def next_stamp(folder):
 
 class Attempt(object):
     """One attempt's record at `path` (its `rec`, a dict)."""
+    line = None     # what the hub item quotes: nothing (Blocked.line)
 
     def __init__(self, path, rec):
         self.path, self.rec = path, rec
@@ -159,6 +169,86 @@ class Attempt(object):
                               makedirs=True)
         except OSError as e:
             raise RecordError('the phase record %s could not be written: %s' % (self.path, e))
+
+
+def reason_key(why):
+    """What makes two refusals the same reason: `why` up to its first `: ` (git's own words and a
+    file list come after it), with hashes, then numbers, blanked."""
+    return re.sub(r'\d+', '#', re.sub(r'[0-9a-f]{7,40}', '#', why.split(': ', 1)[0]))
+
+
+class Blocked(object):
+    """The streak of refusals before the gate, at `path` (`rec`: {step, key, line, count, first,
+    last, told}, or {} for none or an unreadable file). `step`: fetch, staging, commits, tree, or
+    record (a phase record not written: a gate may have run). `count`: how often that reason
+    (reason_key) came in a row; `told`: the keys announced since the file was made. note, clear
+    and mark return why their write failed, or None, and never raise for it. Given to the hub
+    job's announce as an Attempt is: event() and `line`."""
+
+    def __init__(self, path):
+        self.path, self.rec = path, {}
+        try:
+            with open(path, encoding='utf-8') as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            return
+        if (isinstance(rec, dict) and isinstance(rec.get('count'), int)
+                and isinstance(rec.get('told'), list)
+                and all(isinstance(rec.get(k), str) for k in ('step', 'key', 'line'))):
+            self.rec = rec
+
+    @property
+    def line(self):
+        return self.rec.get('line')
+
+    def event(self):
+        return 'blocked', self.rec.get('step') or '?'
+
+    def note(self, step, why):
+        """One more refusal at `step` for the reason `why`."""
+        key, when = reason_key(why), now_text()
+        if self.rec.get('key') != key or self.rec.get('step') != step:
+            self.rec = {'step': step, 'key': key, 'count': 0, 'first': when,
+                        'told': self.rec.get('told') or []}
+        self.rec.update(line=' '.join(why.split())[:LINE_MAX], last=when,
+                        count=self.rec['count'] + 1)
+        return self._write()
+
+    def clear(self):
+        """The streak is over: the file goes, `told` with it."""
+        self.rec = {}
+        try:
+            replace.remove(self.path)
+        except OSError as e:
+            return '%s could not be removed: %s' % (self.path, e)
+        return None
+
+    def owed(self):
+        """Whether the reason came often enough to be announced, and was not yet."""
+        return self.rec.get('count', 0) >= REFUSED_RUNS and self.rec['key'] not in self.rec['told']
+
+    def mark(self):
+        """The reason is announced (written before it is, so a failing write cannot announce it at
+        every look; one that failed is not kept, or a later note would save it)."""
+        self.rec['told'].append(self.rec['key'])
+        why = self._write()
+        if why:
+            self.rec['told'].pop()
+        return why
+
+    def _write(self):
+        try:
+            atomic.write_text(self.path, json.dumps(self.rec, indent=1, sort_keys=True) + '\n')
+        except OSError as e:
+            return '%s could not be written: %s' % (self.path, e)
+        return None
+
+    def status(self):
+        """The status line, or None when there is no streak."""
+        if not self.rec:
+            return None
+        return 'promote   BLOCKED at the %s step, %d time(s) in a row, last refused at %s: %s' % (
+            self.rec['step'], self.rec['count'], self.rec.get('last') or '?', self.line)
 
 
 def start(folder, sha, base, phase, via='promotion', why=None, log_dir=None, stamp=None, **more):

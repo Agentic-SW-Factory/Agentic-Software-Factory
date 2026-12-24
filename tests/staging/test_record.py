@@ -74,6 +74,40 @@ class Phases(Case):
             R.start(blocker, S1, BASE, 'tested')
 
 
+class Blocked(Case):
+    def test_the_reason_the_count_and_what_was_told(self):
+        path = os.path.join(self.dir, R.BLOCKED_FILE)
+        told = 'Z:/wt has uncommitted files: '
+        for step, why, count, owed in (
+                ('tree', told + 'a', 1, False),
+                ('tree', told + 'b, c', 2, False),              # another list
+                ('fetch', 'git fetch origin failed: x', 1, False),
+                ('commits', 'git log %s..%s failed: x' % (S1, S2), 1, False),
+                ('commits', 'git log %s..%s failed: y' % (S2, BASE), 2, False),    # other hashes
+                ('record', 'the phase record p/20261112-010203-000001-abcdef0123/f lost: x', 1,
+                 False),
+                ('record', 'the phase record p/20261113-040506-000002-0123456789/f lost: x', 2,
+                 False),
+                ('tree', told + 'a', 1, False),
+                ('tree', told + 'a', 2, False),
+                ('tree', told + 'x \n' * 300, 3, True)):
+            with self.subTest(why[:60]):
+                self.assertIsNone(R.Blocked(path).note(step, why))
+                b = R.Blocked(path)
+                self.assertEqual((b.rec['count'], b.owed()), (count, owed))
+        self.assertEqual((len(b.line), '\n' in b.line), (R.LINE_MAX, False))
+        self.assertIsNone(b.mark())
+        R.Blocked(path).note('fetch', 'git fetch origin failed: x')
+        for _ in range(3):
+            R.Blocked(path).note('tree', told + 'a')
+        self.assertFalse(R.Blocked(path).owed(), 'told once')
+        self.assertIsNone(R.Blocked(path).clear())
+        self.assertIsNone(R.Blocked(path).clear(), 'nothing to clear')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{"count": 3}')
+        self.assertEqual((R.Blocked(path).rec, R.Blocked(path).status()), ({}, None))
+
+
 class Reading(Case):
     def test_oldest_first_unreadable_and_other_schemas_skipped(self):
         R.start(self.dir, S1, BASE, 'red', stamp='20261112-000001')

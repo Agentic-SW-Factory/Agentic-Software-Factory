@@ -88,6 +88,19 @@ class Job(unittest.TestCase):
         for end in ('red', 'refused', 'diverged', 'failed', 'error', 'machine-red'):
             self.assertIn(end, sp.EVENTS)
 
+    def test_a_blocked_promotion_is_announced_with_its_line(self):
+        got = []
+        self.ctx.event = lambda *a, **kw: got.append((a, kw))
+        blocked = R.Blocked('/nowhere/refused.json')
+        blocked.rec = {'step': 'tree', 'line': 'it is dirty'}
+        self.looks = {'/a': ('start', 'due', [blocked])}
+        self.run_job({'a': '/a'})
+        self.assertEqual(got, [(('promote-blocked', 'a:tree'), {'line': 'it is dirty'})])
+        self.assertIn('blocked', sp.EVENTS)
+        calls = re.findall(r'`tools/promote\.py ([^`]*)`', push.JOB_EACH['promote-blocked'])
+        self.assertEqual(calls, ['--status'])
+        tool.parse_args(calls[0].split())
+
     def test_a_red_with_a_revert_branch_is_announced_as_promote_revert_of_the_culprit(self):
         merge = 'c' * 40
         revert = Attempt('red', 'f' * 40, culprit={'merge': merge, 'verdict': 'culprit'},

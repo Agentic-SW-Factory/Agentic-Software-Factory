@@ -88,8 +88,8 @@ store's git push (the `push` setting).
   older hub's, stored with no `from`) is pushed to nobody.
 - What it says: a fixed header, `[hub push] <kind> <id> <status> repo:<repo> from:<from>
   route:<recipient> attempt:<k>`, and one line of what to do; never a title or an answer, since
-  the session takes the message as a prompt. The one exception is the owner's note on a done to-do: one
-  further line, framed as data, whitespace-collapsed, JSON-quoted and cut at 400 characters. A to-do's line is `A done mark is not proof: verify each
+  the session takes the message as a prompt. Two exceptions, the owner's note on a done to-do and a job
+  event's `line` (`promote-blocked`'s refusal): one further line, framed as data, whitespace-collapsed, JSON-quoted and cut at 400 characters. A to-do's line is `A done mark is not proof: verify each
   step on disk, then: hub todo ack <id>`: the owner marks a to-do done even when a step inside it failed.
   A filed answer's line names the record (`<repo>:<id>`) and what to do: pick it up (`pulled`, the
   asker), and, for a standing rule, log it in the rulebook of the record's repository (skill
@@ -168,10 +168,10 @@ store's git push (the `push` setting).
   shows them. `usage-crossover`, `coord-restart` and `fill-watch` list processes with a 15 s timeout
   (`coord_restart.PROC_TIMEOUT_S`; the session start keeps 4 s); a listing that still times out is a `Skip`
   (no failure counted, no push; the next run lists again). `usage-crossover` lists before it writes anything;
-  `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
+  `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None, line=None)`;
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
-  `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
+  `promote-red`, `promote-revert`, `promote-machine-red`, `promote-blocked`, and session-watch's
   `bgfail`, `overrun`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
@@ -244,7 +244,10 @@ store's git push (the `push` setting).
   is its own item, and its text tells that coordinator to review and land the branch. A red the machine window ended (the attempt's `machine`) is pushed as `promote-machine-red`
   instead, detail `<repo>:<sha10>`: in `JOB_EACH`, its text says to fix the machine or tool, not
   the tree (`--fixed` and `--hunt` refuse it), names `promote.py --status` for the reasons, and
-  says a new staging tip clears it. A hand-run `promote.py --hunt` on a red already pushed posts no item, a culprit found
+  says a new staging tip clears it. A promotion refused before its gate for one reason three times
+  in a row is `promote-blocked`, detail `<repo>:<step>`: in `JOB_EACH`, once per reason, the
+  refusal given as the event's `line`, which the push quotes as data under its text (one line, cut
+  at 400 characters). A hand-run `promote.py --hunt` on a red already pushed posts no item, a culprit found
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
   session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a

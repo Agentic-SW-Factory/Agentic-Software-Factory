@@ -585,6 +585,122 @@ class Look(Case):
         self.assertIn('left at pushing', note)
 
 
+class BlockedRuns(Case):
+    """A promotion refused before its gate, met as the hub job meets it: a look, then the run it
+    asks for (record.Blocked)."""
+
+    def setUp(self):
+        Case.setUp(self)
+        self.announced = []
+
+    def passes(self, n, **kw):
+        """`n` passes of the hub job: the last look's verdict."""
+        for _ in range(n):
+            verdict, _note = SP.look(self.main_dir, self.cfg(), self.announce,
+                                     clock=lambda: time.time() + 7 * HOUR, **kw)
+            if verdict == 'start':
+                self.run_promote()
+        return verdict
+
+    def announce(self, a):
+        self.announced.append((a.event(), a.line))
+
+    def state(self):
+        return os.path.join(self.main_dir, '.git', R.BLOCKED_FILE)
+
+    def dirty(self):
+        """A promotion tree holding left-over output, and a landing owed: `(tree, tip)`."""
+        self.land()
+        self.run_promote()
+        wt = SP.tree_of(self.cfg(), self.main_dir)
+        self.repo.write('left.obj', 'x\n', root=wt)
+        tip = self.land()
+        self.repo.git('fetch', '-q', 'origin')
+        self.gates = 0
+        return wt, tip
+
+    def test_a_dirty_tree_is_announced_once_and_the_same_tip_promotes_once_it_is_clean(self):
+        wt, tip = self.dirty()
+        before = len(self.attempts())
+        self.passes(3)
+        self.assertEqual(self.announced, [])
+        self.repo.write('more.obj', 'x\n', root=wt)         # another list, the same reason
+        self.passes(3)
+        self.assertEqual([e for e, _ in self.announced], [('blocked', 'tree')])
+        self.assertIn('uncommitted files', self.announced[0][1])
+        self.assertIn('left.obj', self.announced[0][1])
+        with mock.patch.object(SP.D, 'fetch', return_value='git fetch origin failed: down'):
+            self.passes(1)
+        self.passes(4)
+        self.assertEqual(len(self.announced), 1, 'another refusal between tells it again')
+        self.assertIn('BLOCKED at the tree step', SP.status_lines(self.main_dir, self.cfg())[0])
+        self.assertEqual((len(self.attempts()), self.gates), (before, 0))
+        for name in ('left.obj', 'more.obj'):
+            os.remove(os.path.join(wt, name))
+        self.passes(1)                                      # no new landing
+        self.assertEqual((self.remote_main(), self.gates), (tip, 1))
+        self.assertFalse(os.path.exists(self.state()))
+
+    def test_failed_fetches_with_an_idle_look_between_are_told_to_nobody(self):
+        self.land()
+        self.repo.git('fetch', '-q', 'origin')
+        with mock.patch.object(SP.D, 'fetch', return_value='git fetch origin failed: down'):
+            self.passes(2)
+            self.assertTrue(os.path.exists(self.state()))
+            self.assertEqual(SP.look(self.main_dir, self.cfg(), self.announce)[0], 'idle')
+            self.passes(2)
+        self.assertEqual(self.announced, [])
+
+    def test_an_error_the_look_alone_meets_is_announced(self):
+        self.land()
+        self.repo.git('fetch', '-q', 'origin')
+        for step, where, name, why in (
+                ('staging', SP.P, 'staging_read', 'the staging setting on origin/main: bad'),
+                ('commits', SP.C, 'untested', 'git log a..b failed: bad')):
+            with self.subTest(step), mock.patch.object(where, name, return_value=(None, why)):
+                self.announced = []
+                self.assertEqual(self.passes(3), 'error')
+                self.assertEqual(self.announced, [])
+                self.passes(2)
+                self.assertEqual(self.announced, [(('blocked', step), why)])
+
+    def test_a_look_that_cannot_mark_the_reason_announces_nothing(self):
+        self.dirty()
+        self.passes(3)
+        with mock.patch.object(R.atomic, 'write_text', side_effect=OSError('full')):
+            self.assertEqual(SP.look(self.main_dir, self.cfg(), self.announce,
+                                     clock=lambda: time.time() + 7 * HOUR)[0], 'start')
+        self.assertEqual(self.announced, [])
+        self.passes(1)
+        self.assertEqual(len(self.announced), 1)
+
+    def test_a_mark_that_failed_is_not_saved_by_the_note_of_the_same_look(self):
+        self.land()
+        self.repo.git('fetch', '-q', 'origin')
+        with mock.patch.object(SP.C, 'untested', return_value=(None, 'git log a..b failed: bad')):
+            self.passes(3)
+            write, calls = R.atomic.write_text, []
+
+            def first_fails(*a, **kw):
+                calls.append(a)
+                if len(calls) == 1:
+                    raise OSError('full')
+                return write(*a, **kw)
+            with mock.patch.object(R.atomic, 'write_text', first_fails):
+                self.assertEqual(self.passes(1), 'error')
+            self.assertEqual((len(calls), self.announced), (2, []))
+            self.passes(1)
+        self.assertEqual([e for e, _ in self.announced], [('blocked', 'commits')])
+
+    def test_a_run_whose_state_cannot_be_written_warns_and_ends_the_same(self):
+        self.dirty()
+        want, said = self.run_promote(), []
+        with mock.patch.object(R.Blocked, '_write', return_value='the state: full'):
+            out = self.run_promote(say=said.append)
+        self.assertEqual((out.code, out.lines), (want.code, want.lines))
+        self.assertIn('promote: WARNING: the state: full', said)
+
+
 class Inspect(Case):
     """A red is inspected and handed to the coordinator: no probe, no hunt slot; the hunt is the
     fallback after one failed fix (kitlib.staging.culprit after_red, repeat)."""
@@ -1191,6 +1307,7 @@ class Off(StagingCase):
 
     def test_with_the_setting_absent_the_look_is_off(self):
         self.assertEqual(SP.look(self.main_dir, self.cfg(), self.fail), ('off', None))
+        self.assertFalse(os.path.exists(SP.lock_for(self.main_dir)[0].path))
 
     def test_with_the_setting_absent_the_hub_job_does_nothing(self):
         from kitlib.hubjobs import staging_promote as hubjob
