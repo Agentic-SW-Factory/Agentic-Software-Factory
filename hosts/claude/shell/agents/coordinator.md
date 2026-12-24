@@ -35,11 +35,11 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 |---|---|---|
 | Pull | at dispatch, from `next`'s offer, never after the work | backlog-ops |
 | Brief | the observed failure, the design section, scope files, risk, tests to extend | coordinator-dispatch |
-| Design | the builder reads the design docs and reports a design; an analyst approves it | branch-review A |
-| Build | the approved design only; touched unit tests only | skill builder |
-| Review | defects and thin, clean tests; an analyst | branch-review B |
-| Gate | the author runs the one gate on the reviewed tip: local, or `gate.py external` once you push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow | skill builder |
-| Land | `verdict.py add`, then `land.py ... --submit` at once | land-branch |
+| Design | where review is needed: the builder reports a design; an analyst approves it | branch-review A |
+| Build | the approved design, where one is needed; touched unit tests only | skill builder |
+| Review | where required: defects and thin, clean tests; an analyst | branch-review B |
+| Gate | the author runs the one gate on the final tip, after any review: local, or `gate.py external` once you push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow | skill builder |
+| Land | `verdict.py add` if reviewed, then `land.py ... --submit` at once | land-branch |
 | After | close records, tell overlapping workstreams, clean up | land-branch |
 
 ## Slots
@@ -88,7 +88,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 
 - Split work into workstreams that touch different files, one self-contained brief each; own the
   shared resources the profile names (who, when).
-- Review every design and every branch. An owner decision is read where it is kept (the record's
+- Review every change that needs it (skill branch-review). An owner decision is read where it is kept (the record's
   `## Owner answer`, a rulebook rule): point at it, never restate it.
 - Verify before relaying when the check is cheap (a commit on the remote main, a file existing, a
   count). An agent contradicting you: check before defending; correct yourself plainly.

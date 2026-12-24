@@ -24,12 +24,10 @@ untracked generated file may be deleted first; a merge git refuses is reported. 
 worktree (a linked worktree of the repository), write nothing there: your task worktree is where you work.
 
 ## Build and test
-The gate is ONE command: `python <kit>/tools/gate.py -C <worktree>`. The one gate runs after review, on the
-reviewed tip, when the coordinator asks: the plain gate, for every branch (`<kit>/docs/gate-run.md` "The final gate"), the
+The gate is ONE command: `python <kit>/tools/gate.py -C <worktree>`. The one gate runs on the
+final tip, after any review, when the coordinator asks: the plain gate, for every branch (`<kit>/docs/gate-run.md` "The final gate"), the
 no-flag run (diff selection and the smoke steps, plus reuse for a step whose config asks for it); a landing takes
-its record. A branch that changes a strict path (`STRICT_DEFAULTS` in `<kit>/kitlib/gate/strict_defaults.py`)
-lands alone after a strong-tier review by someone other than its author, and its merged gate runs its
-selection fresh (nothing reused); only a merge that changes a gate config file runs every step in full. `--only <step>` is for interim runs. The gate reads the repository's `"gate"` section
+its record. Only a merge that changes a gate config file runs every step in full. `--only <step>` is for interim runs. The gate reads the repository's `"gate"` section
 in `.kit.json` when there is one, else detects the stack from the files (Python, Node, Rust, Go,
 .NET) and runs its usual test and lint steps; its verdict line then says "auto-detected"
 (`<kit>/docs/gate-run.md` "Auto-detected gate"). Read that line: an auto-detected gate may run the wrong
@@ -49,11 +47,10 @@ the failing lines from the log the gate names, not the whole log.
 
 ## Landing
 Only the coordinator submits a landing to the land queue; no other role merges or pushes to the main branch.
-There is no standing landing approval here: each landing needs the owner's go for that branch
-(a ruling in the ledger or typed in that session), with the reviewer's verdict. Missing either: do not
-land; say what is missing. From the main checkout, on the main branch:
-`python <kit>/tools/gate.py land <branch> --expect-tip <sha> -C <repo>` (with `--reviewed-by <reviewer id> --submit`, naming the
-queued verdict's reviewer, it queues the landing and prints the `gate.py wait-result ... -C <repo>` command to wait with; its `RESULT` line
+Green branches, reviewed where required, land without asking, unless the instructions file or a ruling
+says otherwise. From the main checkout, on the main branch:
+`python <kit>/tools/gate.py land <branch> --expect-tip <sha> -C <repo>` (with `--submit`, after
+`--reviewed-by <reviewer id>` when a verdict is queued, it queues the landing and prints the `gate.py wait-result ... -C <repo>` command to wait with; its `RESULT` line
 carries the same verdict line).
 It queues, locks, merges onto the main it finds, gates the merged tree, pushes and verifies
 (`<kit>/docs/gate-landing.md` "Landing"). Success: a `LANDED ` line and exit 0. A red gate leaves main untouched (the merge is made in the
@@ -63,7 +60,7 @@ to its author. Any other verdict line (`NOT LANDED:`, `STUCK:`, `REFUSED:`, `BUS
 is reported as it is, with the doc's recovery steps, and not retried. No batches.
 
 ## Review
-No size set: the brief's risk decides who reviews (skill branch-review). End-goal design:
+No size set: skill branch-review says what is reviewed and by whom. End-goal design:
 ARCHITECTURE.md, else the README. None of those found: an architecture review reports a NOTE; it
 never reviews against nothing.
 
