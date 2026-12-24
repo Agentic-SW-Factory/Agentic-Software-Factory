@@ -4,7 +4,8 @@
   promote.py [-C DIR] [--force]     test the staging tip against main with the merged gate and,
                                     on a green, move main to it; an attempt a run left unfinished
                                     is moved on first, and then the run ends
-  promote.py [-C DIR] --status      print the latest attempts; run nothing
+  promote.py [-C DIR] --status      print the latest attempts, after a BLOCKED line when the
+                                    latest runs were refused before their gate; run nothing
   promote.py [-C DIR] --fixed SHA   mark that the fix of the last red landed on the staging
                                     branch as SHA: the same tests red again hunt by themselves
   promote.py [-C DIR] --hunt        the culprit hunt of the last red, after one failed fix
@@ -14,7 +15,8 @@ staging-promote starts it when a promotion is due; --force runs it when it is no
 Exit: 0 done, behind, machine (every FAIL the machine's: tested again), not due, or skipped by
 the machine lock (recorded, shown by --status; not a hold), a hunt run or a fix marked; 1 the
 gate was red; 2 usage, or staging off at <remote>/<main>; 4 held, diverged,
-refused by the pre-push guard, failed or the gate refused, nothing to hunt or a fix not marked;
+refused by the pre-push guard, failed or the gate refused, a step before the gate that could not
+be made (noted: --status), nothing to hunt or a fix not marked;
 5 another promotion run holds the promote lock (nothing recorded).
 """
 import argparse

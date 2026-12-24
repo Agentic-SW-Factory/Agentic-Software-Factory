@@ -41,6 +41,11 @@ green writes S's promotion record and moves main to S (kitlib.staging.advance). 
      gate_ok.record_tested_pass(kind 'promotion')): the pre-push guard lets main move to S only
      with it. Not written: ends failed. Written: an attempt at tested, then advance.
 
+A refusal before the gate (the fetch, the staging read, the commits, the tree) or a phase record
+not written is no attempt and holds no tip: run notes it in record.Blocked, and any other end
+clears that. look does the same with its own errors and an idle look, and announces a reason that
+came record.REFUSED_RUNS times in a row, once. --hunt and --fixed leave it alone.
+
 The gate's machine-lock slot is booked and released inside merged_gate (slot=None: gated books
 it and releases it before returning), so no slot is held while advance waits for the landing lock.
 
@@ -106,6 +111,11 @@ def lock_for(main):
     return TreeLock(os.path.join(common, LOCK_FILE), 'promotion of %s' % main), None
 
 
+def blocked_by(lock):
+    """The streak of refusals before the gate (record.Blocked), kept beside the promote `lock`."""
+    return R.Blocked(os.path.join(os.path.dirname(lock.path), R.BLOCKED_FILE))
+
+
 def folder(cfg, main, say=_quiet):
     """The attempts' folder: `<gate log base>/promote` (kitlib.records.place.log_base of the main
     checkout's config)."""
@@ -142,10 +152,25 @@ def run(main, cfg, say=_quiet, force=False, book_kw=None, git=D.git, gate=runner
     G.Outcome (the module docstring). `book_kw`: more of the gate's booking (kitlib.lock.run
     book), over BOOK: at most WAIT_S (the hunt's probes set their own wait_s). `gate`, `record`,
     `mover(main, cfg2, staging, git, say)`, `clock` and `hunter(ctx, attempt, out, say)` are
-    stand-ins a test passes."""
+    stand-ins a test passes. A refusal carries its fact `blocked`, (step, why), noted here."""
     book = dict(BOOK, **(book_kw or {}))
-    return _locked(main, say, lambda: _held(main, cfg, say, force, book, git, gate, record,
-                                            mover or A.Mover, clock, hunter))
+
+    def body():
+        out = _held(main, cfg, say, force, book, git, gate, record, mover or A.Mover, clock,
+                    hunter)
+        lock, _why = lock_for(main)
+        if lock is not None:
+            state, stop = blocked_by(lock), out.facts.get('blocked')
+            why = state.note(*stop) if stop else state.clear()
+            if why:
+                say('promote: WARNING: %s' % why)
+        return out
+    return _locked(main, say, body)
+
+
+def _blocked(step, why, lines=()):
+    """The Outcome of a refusal before the gate, or of a record not written, at `step`."""
+    return G.Outcome(G.REFUSED, list(lines) + ['REFUSED: %s' % why], blocked=(step, why))
 
 
 def _locked(main, say, body):
@@ -173,11 +198,12 @@ def _staging(main, cfg, git, say):
     """`(None, cfg2, staging, where)` after a fetch: the staging setting `<remote>/<main>` writes,
     its branch and the attempts' folder; `(the Outcome, None, None, None)` when it cannot be
     read or is off."""
-    why = D.fetch(main, cfg.remote, git)
+    step, why = 'fetch', D.fetch(main, cfg.remote, git)
     if not why:
+        step = 'staging'
         two, why = P.staging_read(main, cfg, git)
     if why:
-        return G.Outcome(G.REFUSED, ['REFUSED: %s' % why]), None, None, None
+        return _blocked(step, why), None, None, None
     if two is None or not kconfig.staging_on(two):
         return G.Outcome(G.USAGE, [OFF % (cfg.remote, P.main_of(cfg))]), None, None, None
     return None, two, kconfig.work_base(two), folder(cfg, main, say)
@@ -197,13 +223,13 @@ def _held(main, cfg, say, force, book, git, gate, record, mover, clock, hunter):
         try:
             lines += move.advance(left)
         except R.RecordError as e:
-            return G.Outcome(G.REFUSED, lines + ['REFUSED: %s' % e])
+            return _blocked('record', str(e), lines)
         lines += _moved(main, left)
         return G.Outcome(code_of(left), lines + [R.line(left)])
 
     got, why = C.untested(main, two, staging, git)
     if why:
-        return G.Outcome(G.REFUSED, ['REFUSED: %s' % why])
+        return _blocked('commits', why)
     count, oldest = got
     landings, hours = C.thresholds(two)
     if not count:
@@ -215,8 +241,8 @@ def _held(main, cfg, say, force, book, git, gate, record, mover, clock, hunter):
 
     tip, base = _sha(main, git, cfg.remote, staging), _sha(main, git, cfg.remote, P.main_of(cfg))
     if not tip or not base:
-        return G.Outcome(G.REFUSED, ['REFUSED: %s/%s or %s/%s cannot be read' % (
-            cfg.remote, staging, cfg.remote, P.main_of(cfg))])
+        return _blocked('commits', '%s/%s or %s/%s cannot be read' % (
+            cfg.remote, staging, cfg.remote, P.main_of(cfg)))
     held = R.held(found, tip)
     if held is not None and held.phase == R.STANDING:
         return G.Outcome(G.REFUSED, [STANDING_HELD % (tip[:10], held.rec.get('why')),
@@ -229,7 +255,7 @@ def _held(main, cfg, say, force, book, git, gate, record, mover, clock, hunter):
         return _test(main, cfg, two, staging, tip, base, where, count, say, book, git, gate,
                      record, move, hunter, now)
     except R.RecordError as e:
-        return G.Outcome(G.REFUSED, ['REFUSED: %s' % e])
+        return _blocked('record', str(e))
 
 
 def _sha(main, git, remote, branch):
@@ -250,7 +276,7 @@ def _test(main, cfg, two, staging, tip, base, where, count, say, book, git, gate
     wt = tree_of(cfg, main)
     sha, why = D.prepare(main, wt, tip, cfg.remote, git=git, fetched=True)
     if why:
-        return G.Outcome(G.REFUSED, ['REFUSED: %s' % why])
+        return _blocked('tree', why)
     try:
         cfg_base = load_at(main, base)      # the base's gate and hook, as a landing reads them
     except ConfigError as e:
@@ -443,7 +469,7 @@ def _fixed_held(main, cfg, sha, say, git):
 def look(main, cfg, announce, git=D.git, clock=time.time):
     """The hub job's look at one repository (kitlib.hubjobs.staging_promote): `(verdict, note)`.
     No fetch: the local `<remote>/*` refs as they are. Verdicts:
-      off      staging is off at `<remote>/<main>` (or it cannot be read): nothing, note None
+      off      staging is off at `<remote>/<main>`: nothing, no lock taken, note None
       busy     a promotion run holds the promote lock: nothing
       start    a run is owed: an attempt is unfinished, or a promotion is due and its tip is not
                held; the caller starts tools/promote.py
@@ -453,11 +479,11 @@ def look(main, cfg, announce, git=D.git, clock=time.time):
     the promote lock is held, and marked announced once it returns: one each, whatever the
     verdict but off and busy. Any attempt whose culprit hunt is still marked hunting (an announced
     red's `--hunt` included) is from a run that is gone (a live one holds the lock): it is marked
-    stopped first."""
-    two, why = P.staging_read(main, cfg, git)
-    if why:
-        return 'error', why
-    if two is None or not kconfig.staging_on(two):
+    stopped first. Before them, a refusal that is owed (record.Blocked, marked before it is
+    announced) is given to `announce(blocked)`; then an `error` met under the lock is noted there,
+    `idle` clears it, and `start` leaves it to the run."""
+    two, unread = P.staging_read(main, cfg, git)
+    if not unread and (two is None or not kconfig.staging_on(two)):
         return 'off', None
     lock, why = lock_for(main)
     if lock is None:
@@ -468,6 +494,26 @@ def look(main, cfg, announce, git=D.git, clock=time.time):
         return 'busy', 'a promotion runs (%s)' % describe(e.record)
     except TreeLockError as e:
         return 'error', str(e)
+    try:
+        state = blocked_by(lock)
+        if state.owed() and state.mark() is None:
+            announce(state)
+        if unread:
+            verdict, note, step = 'error', unread, 'staging'
+        else:
+            verdict, note, step = _looked(main, cfg, two, announce, git, clock)
+        if verdict == 'error':
+            state.note(step, note)
+        elif verdict == 'idle':
+            state.clear()
+        return verdict, note
+    finally:
+        lock.release()
+
+
+def _looked(main, cfg, two, announce, git, clock):
+    """look's reading of the attempts and the commits, under the promote lock: `(verdict, note,
+    step)`, `step` the one an error is noted at, else None."""
     try:
         found = R.attempts(folder(cfg, main))
         for a in found:
@@ -480,33 +526,34 @@ def look(main, cfg, announce, git=D.git, clock=time.time):
             a.write()
         left = R.unfinished(found)
         if left is not None:
-            return 'start', '%s left at %s' % (left.sha[:10], left.phase)
+            return 'start', '%s left at %s' % (left.sha[:10], left.phase), None
         staging = kconfig.work_base(two)
         got, why = C.untested(main, two, staging, git)
         if why:
-            return 'error', why
+            return 'error', why, 'commits'
         count, oldest = got
         landings, hours = C.thresholds(two)
         if not C.due(count, oldest, clock(), landings, hours):
-            return 'idle', '%d untested' % count
+            return 'idle', '%d untested' % count, None
         tip = _sha(main, git, cfg.remote, staging)
         held = R.held(found, tip) if tip else None
         if held is not None:
-            return 'idle', '%s held (%s)' % (tip[:10], held.phase)
-        return 'start', '%d untested at %s' % (count, (tip or '?')[:10])
+            return 'idle', '%s held (%s)' % (tip[:10], held.phase), None
+        return 'start', '%d untested at %s' % (count, (tip or '?')[:10]), None
     except R.RecordError as e:
-        return 'error', str(e)
-    finally:
-        lock.release()
+        return 'error', str(e), 'record'
 
 
 def status_lines(main, cfg, last=3):
-    """The latest `last` attempts' lines, newest first, read from disk (no fetch, no lock); a red
-    one's `inspect` and `fix` on a line of its own (record.more_line)."""
+    """The refusals before the gate when the latest runs met them (record.Blocked), then the
+    latest `last` attempts' lines, newest first, read from disk (no fetch, no lock); a red one's
+    `inspect` and `fix` on a line of its own (record.more_line)."""
+    lock, _why = lock_for(main)
+    blocked = blocked_by(lock).status() if lock is not None else None
+    out = [blocked] if blocked else []
     found = R.attempts(folder(cfg, main))
     if not found:
-        return ['promote   no promotion attempt recorded yet']
-    out = []
+        return out + ['promote   no promotion attempt recorded yet']
     for a in reversed(found[-last:]):
         out.append(R.line(a))
         more = R.more_line(a)

@@ -182,9 +182,11 @@ class RunnerTest(unittest.TestCase):
         def run(ctx):
             ctx.event('refreshed', 'abc123')
             ctx.event('plain')
-        js = jobs.Jobs([jobs.Job('j', 300, run)], notify=lambda *a: got.append(a))
+            ctx.event('blocked', 'kit:tree', line='why')
+        js = jobs.Jobs([jobs.Job('j', 300, run)], notify=lambda *a, **kw: got.append(a + (kw,)))
         js.run_now('j')
-        self.assertEqual(got, [('j', 'refreshed', 'abc123'), ('j', 'plain')])
+        self.assertEqual(got, [('j', 'refreshed', 'abc123', {}), ('j', 'plain', {}),
+                               ('j', 'blocked', 'kit:tree', {'line': 'why'})])
 
     def test_a_notify_that_raises_is_a_line_and_the_job_goes_on(self):
         def notify(name, word):

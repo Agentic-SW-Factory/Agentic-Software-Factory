@@ -15,10 +15,11 @@ plugin refresh (kitlib.hubsite.plugin_job, docs/plugin-source.md "Hub refresh").
                                              that job is running already
 
 A job's `run(ctx)` gets a Ctx: `ctx.stop`, the event the close sets (a long job looks at it
-between steps), and `ctx.event(word, detail=None)`, which owes a job event to the push worker
-(`notify(name, word)`, or `notify(name, word, detail)` when a detail is given:
+between steps), and `ctx.event(word, detail=None, line=None)`, which owes a job event to the push
+worker (`notify(name, word)`, with `detail` and `line=` only when they are given:
 kitlib.hubsite.push PushWorker.job_event, where the detail is one more header field cut to its
-alphabet, a short token such as a sha or a count, never prose; it reaches a session only for a
+alphabet, a short token such as a sha or a count, never prose, and `line` is free text the push
+quotes as data under its own; it reaches a session only for a
 repository event in push.JOB_EACH, sent to that repository's coordinator, and nothing when the
 hub has no push worker). What run
 returns, a short text or None, is a success and the health block's `note`; a Skip(note) says the
@@ -61,7 +62,8 @@ class Skip(object):
 
 
 class Ctx(object):
-    """What a job's run gets: `stop` (threading.Event) and `event(word, detail=None)`."""
+    """What a job's run gets: `stop` (threading.Event) and `event(word, detail=None,
+    line=None)`."""
 
     def __init__(self, stop, event):
         self.stop = stop
@@ -146,8 +148,8 @@ class Jobs(object):
             s.running = True
         try:
             try:
-                note = s.job.run(Ctx(self._stop,
-                                     lambda word, detail=None: self._event(s, word, detail)))
+                note = s.job.run(Ctx(self._stop, lambda word, detail=None, line=None:
+                                     self._event(s, word, detail, line)))
             except Exception as e:      # noqa: BLE001 - a job's failure is counted, never fatal
                 s.failures += 1
                 s.error = ('%s: %s' % (type(e).__name__, e))[:ERROR_MAX]
@@ -174,11 +176,13 @@ class Jobs(object):
                 s.running = False
         return True
 
-    def _event(self, s, word, detail=None):
+    def _event(self, s, word, detail=None, line=None):
         if self.notify is None:
             return
         try:
-            if detail is None:          # a notify(name, word) of before `detail` still works
+            if line is not None:
+                self.notify(s.job.name, word, detail, line=line)
+            elif detail is None:        # a notify(name, word) of before `detail` still works
                 self.notify(s.job.name, word)
             else:
                 self.notify(s.job.name, word, detail)

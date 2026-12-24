@@ -29,6 +29,10 @@ the machine or tool, not the tree (`--fixed` and `--hunt` refuse it), with the r
 (`tools/promote.py --hunt`) on a red already announced posts no item: its revert branch shows in
 `--status` and in the run's own output.
 
+A promotion refused before its gate for one reason record.REFUSED_RUNS times in a row is word
+`promote-blocked`, detail `<repo>:<step>`, once per reason (record.Blocked): in JOB_EACH, with
+the refusal quoted under its text.
+
 Outcomes: a start is a success whose note names it; nothing to start is a skip; a repository
 whose config or git cannot be read, whose look raised (an announce that failed: that end stays
 unannounced and is pushed again next pass), or whose start failed, is a note on a success when
@@ -42,7 +46,8 @@ from kitlib.hubsite import jobs
 
 NAME = 'staging-promote'
 EVERY_S = 600
-EVENTS = ('red', 'refused', 'diverged', 'failed', 'error', 'revert', 'machine-red')  # promote-<word>
+EVENTS = ('red', 'refused', 'diverged', 'failed', 'error', 'revert', 'machine-red',
+          'blocked')                # promote-<word>
 NO_REPOS = 'launcher.repos names no repository'
 
 
@@ -88,8 +93,9 @@ class PromoteJob(object):
                 break
 
             def announce(a, name=name):
-                word, sha10 = a.event()
-                ctx.event('promote-%s' % word, '%s:%s' % (name, sha10))
+                word, ident = a.event()
+                more = {} if a.line is None else {'line': a.line}
+                ctx.event('promote-%s' % word, '%s:%s' % (name, ident), **more)
             try:
                 verdict, note = self.look(root, announce)
             except Exception as e:  # noqa: BLE001 - one repository never stops the pass
