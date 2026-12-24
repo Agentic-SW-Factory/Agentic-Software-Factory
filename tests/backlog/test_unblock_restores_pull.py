@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from kitlib.backlog import offer as omod
-from kitlib.backlog.errors import Failure
+from kitlib.backlog.errors import Failure, Usage
 from kitlib.backlog import plan_claim, plan_narrow
 from kitlib.git import refs
 from tests.backlog.helpers import BRANCH, TODAY, StoreCase, priced, rec
@@ -52,9 +52,13 @@ class RestoreCase(StoreCase):
                       preempt='wanted now', preempt_by=OTHER, preempt_at='2026-10-01',
                       displaced='-', **over))
 
-    def assert_preempted(self, change):
+    def assert_preempted(self, opener):
         """The restored pull of an unpriced record carries its pre-emption lines, which `check`
         asks of it (the store write refuses the pull without them)."""
+        try:
+            change = opener()
+        except Usage as exc:
+            self.fail(str(exc))
         self.assert_pulled('FOO', OTHER)
         r = self.get('FOO')
         self.assertEqual((r.get('preempt_by'), r.get('preempt_at'), r.all('displaced')),
@@ -124,7 +128,7 @@ class Unblock(RestoreCase):
     def test_an_unpriced_record_gets_its_pull_back_as_a_pre_emption(self):
         self.pulled_unpriced()
         self.block()
-        self.assert_preempted(self.unblock())
+        self.assert_preempted(self.unblock)
         self.block(on=('condition',))           # stopping it again drops them again
         self.assertIsNone(self.get('FOO').get('preempt'))
 
@@ -132,7 +136,7 @@ class Unblock(RestoreCase):
         sha = self.repo.head()
         self.pulled_unpriced(design=sha)
         self.block()
-        self.assert_preempted(self.unblock())
+        self.assert_preempted(self.unblock)
         self.assertEqual(self.get('FOO').get('design'), sha)
 
     def test_a_session_that_is_no_session_name_is_dropped(self):
@@ -439,7 +443,7 @@ class Answer(RestoreCase):
     def test_the_answer_restores_an_unpriced_pull_as_a_pre_emption(self):
         self.pulled_unpriced()
         self.block()
-        self.assert_preempted(self.answer())
+        self.assert_preempted(self.answer)
 
     def test_the_answer_restores_over_a_newer_pulls_collision_and_names_it(self):
         # KIT-CODEX-FULL-REVIEW-BRIDGE, 2026-12-08: a pull made while the record was blocked
