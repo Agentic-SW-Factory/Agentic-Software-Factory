@@ -50,8 +50,10 @@ Read from skill `coordinator-dispatch`, "The brief".
   you decide and note it). The builder's brief carries the "Visual loop" section of that file.
 - Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, each reusable lesson learnt while building, and each piece of owner art guidance, as it works, into the pm-kit-creative repo's knowledge/asset-generation/lessons/ (the file chosen by its INDEX.md "Adding a lesson"), unless a file there already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
 - Creative library (knowledge/asset-generation/LIBRARY.md, pm-kit-creative; owner rule `art.pool-from-real-work`).
-  Its folder is the repo's add-only `guard.data_roots` entry (`.kit.json`), or the one the brief names.
+  Its folder is the add-only `guard.data_roots` entry (`.kit.json`) whose `why` names the creative
+  library, else a path you were given; the builder's brief carries this bullet and the folder's path.
   The builder reads the session records of the categories it works in (dated notes; the pack's lessons
   tree wins) and searches entries before generating, then adds, as it makes them, what a future project
   can reuse (models, rigs, sounds, music, scripts, shaders, rendering code), by LIBRARY.md, and one
-  session record. No data root: read only; follows LIBRARY.md's "Lessons" fall-back.
+  session record. A path but no entry: read only; neither: no folder to read. Either way, LIBRARY.md's
+  "Lessons" fall-back applies.
