@@ -101,7 +101,7 @@ class ReviewerTierByAuthor(StrictCase):
 
 class CommitRecordsLandGate(StrictCase):
     """The commit and records code and the landing and gate entry points are strict paths of the
-    running kit's list (kitlib/commit/**, kitlib/records/**, tools/land.py, tools/gate.py): a
+    kit's list (kitlib/commit/**, kitlib/records/**, tools/land.py, tools/gate.py): a
     branch changing one is refused on a haiku review of a worker build, which lands a plain
     branch (ReviewerTierByAuthor)."""
     GATE = STRICT_GATE

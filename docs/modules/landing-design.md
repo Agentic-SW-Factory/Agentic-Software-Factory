@@ -4,8 +4,8 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 
 ## Contract
 
-- **Work reaches main only by a landing**: `land.py <branch>... --expect-tip <sha>... --reviewed-by <id>... --submit`. No agent merges or pushes main.
-- **A branch lands with a queued verdict.** `verdict.py add` records LAND for one tip by one reviewer who did not write the branch; a strict path needs a strong-tier reviewer.
+- **Work reaches main only by a landing**: `land.py <branch>... --expect-tip <sha>... [--reviewed-by <id>...] --submit`. No agent merges or pushes main.
+- **A branch that needs a review lands with a queued verdict**; any other lands on its gate, and a queued entry is judged all the same. One rule says which need one, `policy.review_why` over what `queueing.review_need` reads: the base's `"repo".review` level, the range's new source files and classes, its module map change, its strict paths. Nothing is read from the branch being judged. `verdict.py add` records LAND for one tip by one reviewer who did not write the branch; a strict path needs a strong-tier reviewer.
 - **No self-review**: every verdict, design and LAND, names an analyst; `verdict.py` refuses one under the coordinator's own id.
 - **A verdict carries** to a later tip only when a main sync is all that changed, and the carry is checked again at the landing.
 - **A submitted landing is a detached process** that books its turn in the machine lock's queue. Landings into one repository merge in ticket order, each onto the main it finds at its turn; branch gates and other repositories run beside it.
@@ -27,7 +27,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 | Path | Holds |
 |---|---|
 | `landing/verdicts.py`, `carry.py` | The verdict queue: add, read, mark, tiers; carrying a verdict over a main sync |
-| `landing/queueing.py` | Queueing a reviewed verdict and carrying one forward (`verdict.py add`, `carry`, and the kit-land MCP tools `verdict_add`, `verdict_carry`): the repository reads and the outcome lines; `host_readers`, the review host's readers both pass `queue`, loaded at each ask |
+| `landing/queueing.py` | Queueing a reviewed verdict and carrying one forward (`verdict.py add`, `carry`, and the kit-land MCP tools `verdict_add`, `verdict_carry`): the repository reads and the outcome lines; `review_need`, the one reader of whether a range needs a review and a design, for these, the landing and a submission; `host_readers`, the review host's readers both pass `queue`, loaded at each ask |
 | `landing/submit.py` | The detached landing: its ticket, the wait command it prints (the start itself: `gate/detached.py`); `follow`, the one assembler of its result lines, and `result_of`, its answer by run id |
 | `landing/lander.py` | The landing's order of steps and its state |
 | `landing/checks.py` | Tip, verdict, merged-tip (each reviewed sibling a branch merged), record, owner-only and scope checks before the merge |

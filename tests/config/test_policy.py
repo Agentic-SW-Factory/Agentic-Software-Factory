@@ -1,5 +1,5 @@
 """kitlib.config.policy: heavy programs, roles, the kinds table, the repo hook module and its gate
-checks."""
+checks, content paths, and which changes need a review."""
 import json
 import os
 import sys
@@ -526,6 +526,37 @@ class ContentPathTest(TreeCase):
         cfg = self.load({'gate': 'tools/gate.json', 'hook': {'module': 'repo_hook'}},
                         {'tools/gate.json': json.dumps({'steps': []}), 'tools/repo_hook.py': ''})
         self.assertEqual(sorted(policy.config_files(cfg)), ['.kit.json', 'tools/gate.json', 'tools/repo_hook.py'])
+
+
+class ReviewTest(TreeCase):
+    NEW, MAP = ['a.py', 'b.py:Foo'], 'docs/map.json'
+
+    def test_the_level_is_the_key_or_follows_the_file(self):
+        self.assertEqual(policy.review_level(self.load()), 'none')
+        self.assertEqual(policy.review_level(self.load({})), 'architecture')
+        for level in ('none', 'architecture', 'all'):
+            self.assertEqual(policy.review_level(self.load({'repo': {'review': level}})), level)
+        with self.assertRaises(config.ConfigError):
+            self.load({'repo': {'review': 'some'}})
+
+    def test_what_needs_a_review_at_each_level(self):
+        both = 'it adds a.py, b.py:Foo and changes the module map docs/map.json'
+        every = '"repo".review is all'
+        for level, new, map_path, want in (
+                ('none', self.NEW, self.MAP, None), ('none', [], None, None),
+                ('architecture', [], None, None), ('architecture', self.NEW, self.MAP, both),
+                ('architecture', self.NEW, None, 'it adds a.py, b.py:Foo'),
+                ('architecture', [], self.MAP, 'it changes the module map docs/map.json'),
+                ('all', self.NEW, None, every), ('all', [], None, every)):
+            with self.subTest(level=level, new=new, map_path=map_path):
+                self.assertEqual(policy.review_why(level, new, map_path), want)
+                self.assertEqual(policy.review_why(level, new, map_path, strict=True), 'it changes a strict path')
+        self.assertEqual(policy.change_says(list('abcdefg'), None), 'adds a, b, c, d, e and 2 more')
+
+    def test_an_art_script_is_a_py_under_a_blender_folder(self):
+        for path, want in (('art/blender/a.py', True), ('Blender\\deep\\A.PY', True), ('blender/a.js', False),
+                           ('blender.py', False), ('art/blender.py', False), ('blenders/a.py', False)):
+            self.assertEqual(policy.art_script(path), want, path)
 
 
 if __name__ == '__main__':

@@ -3,15 +3,16 @@
 
   submit_landing  land.py --submit: its flags made into the arguments below, then submit
   submit    check the arguments (USAGE); with `reviewed_by` (both tools pass it), check that each
-            branch has a verdict queued at its tip and that the submission names its reviewer
-            (named_review: a missing or miscounted --reviewed-by is USAGE with an `Instead:`
-            line, a wrong id or no usable verdict REFUSED, nothing written); refuse, writing
+            branch that needs a review has a verdict queued at its tip and that the submission names
+            the reviewer of each verdict (named_review: a missing or miscounted --reviewed-by is
+            USAGE with an `Instead:` line, a wrong id, no usable verdict or a needed one missing
+            REFUSED, nothing written); refuse, writing
             nothing, while a branch's landing runs
             in a live process or once a branch landed at its tip (blocked); write each branch's
             `running` land record (one run_id for the batch, no pid yet), start the tool again,
             detached, with `--submitted <payload>`, wait for it to record itself (claim), and
             give a `REVIEW <branch> <tip>: ...` line for each branch with a verdict queued at
-            its tip (review_lines), then the last line `SUBMITTED <branch>[+<branch>...] tip
+            its tip, or needing none (review_lines), then the last line `SUBMITTED <branch>[+<branch>...] tip
             <sha>[,<sha>] wait: <python> <kit>/tools/gate.py wait-result <branch> --tip <sha>
             --kind land -C <main checkout>` (wait_line; a batch's last branch and tip; <python>
             the platform's interpreter, kitroot.python), and
@@ -379,14 +380,14 @@ def restore_landing(root, payload, branches, tips, expect_main=None):
 
 
 def named_review(root, branches, tips, given, again=None):
-    """None when every branch has a verdict queued at its tip (kitlib.landing.verdicts) and `given`,
-    the submission's --reviewed-by ids, names each one's reviewer, in order: an id the entry's
-    `reviewer_id` lists, or that whole value, case aside (reviewer_ids). Else an Outcome, with
-    nothing read beyond the queue and nothing written: REFUSED for the first branch, in order,
-    whose entry is missing, cannot be used, is marked failed or is at another tip, as
-    `<branch>: <why>` in the landing's own words (verdict_entry.queued_at; the landing would
-    refuse it too: docs/gate-landing-policy.md "Strict paths"), then USAGE when `given` is not one id per
-    branch, its `Instead:` line `again(ids)` with the first id each entry lists, then REFUSED for
+    """None when every branch has a verdict queued at its tip (kitlib.landing.verdicts), or none and
+    needs none (needless), and `given`, the submission's --reviewed-by ids, names the reviewer of
+    each verdict, in branch order: an id the entry's `reviewer_id` lists, or that whole value, case
+    aside (reviewer_ids). Else an Outcome, with nothing written: REFUSED for the first branch, in
+    order, whose entry is missing and needed, cannot be used, is marked failed or is at another tip,
+    as `<branch>: <why>` in the landing's own words (verdict_entry.queued_at, Lander.missing_verdict;
+    the landing would refuse it too), then USAGE when `given` is not one id per
+    verdict, its `Instead:` line `again(ids)` with the first id each entry lists, then REFUSED for
     the first id that is not its branch's reviewer, with no `Instead:` line (the review named is
     not the one on record: the caller finds out which is meant). This shows the review on the
     command line; the landing's own checks still decide (Lander.verdict_check)."""
@@ -394,21 +395,24 @@ def named_review(root, branches, tips, given, again=None):
     if not common:
         return G.Outcome(G.REFUSED, ['REFUSED: the verdict queue cannot be found: %s; nothing '
                                      'was changed' % why])
-    entries = []
+    entries = []            # (branch, its entry), a branch that needs none left out
     for b, t in zip(branches, tips):
         e, why = verdict_entry.queued_at(common, b, t)
+        if why == verdict_entry.NONE_QUEUED:
+            why = needless(root, b, t)[1]
         if why:
             return _refused([], '%s: %s' % (b, why))
-        entries.append(e)
-    if len(given) != len(branches):
+        if e is not None:
+            entries.append((b, e))
+    if len(given) != len(entries):
         lines = ['USAGE: a submission names the review each branch lands on: one %s <reviewer '
-                 'id> per branch, in --expect-tip\'s order, the reviewer_id of its verdict queued '
-                 'at its tip (%d given for %d branch%s); nothing was changed' % (
-                     REVIEWED_BY, len(given), len(branches), '' if len(branches) == 1 else 'es')]
+                 'id> per branch with a verdict queued, in --expect-tip\'s order, the reviewer_id of '
+                 'that verdict (%d given for %d verdict%s); nothing was changed' % (
+                     REVIEWED_BY, len(given), len(entries), '' if len(entries) == 1 else 's')]
         if again is not None:
-            lines.append('Instead: %s' % again([reviewer_ids(e)[0] for e in entries]))
+            lines.append('Instead: %s' % again([reviewer_ids(e)[0] for _b, e in entries]))
         return G.Outcome(G.USAGE, lines)
-    for b, e, g in zip(branches, entries, given):
+    for (b, e), g in zip(entries, given):
         names = [i.casefold() for i in reviewer_ids(e)] + [e['reviewer_id'].strip().casefold()]
         if g.strip().casefold() not in names:
             return _refused([], '%s %s for %s is not the reviewer of its verdict queued at %s: '
@@ -417,6 +421,17 @@ def named_review(root, branches, tips, given, again=None):
                                     REVIEWED_BY, g, b, e['tip'], e['verdict'], e['reviewer'],
                                     e['reviewer_model'], e['reviewer_id']))
     return None
+
+
+def needless(root, branch, tip):
+    """`(its REVIEW line, None)` when the landing of `branch` at `tip`, with no verdict queued, needs
+    no review (Lander.no_review_line); else `(None, why)` it would be refused. Judged as the landing
+    judges it, against main as last fetched (lander.as_fetched)."""
+    from kitlib.landing.lander import as_fetched    # late, as submit's
+    lander, why = as_fetched(root, [branch], [tip])
+    hits, why = lander.strict_paths() if lander else (None, why)
+    why = why or lander.missing_verdict(tip, bool(hits))
+    return (None, why) if why else (lander.no_review_line(branch, tip), None)
 
 
 def submit(root, tool_file, child_args, branches, tips, expect_main=None, environ=None,
@@ -527,16 +542,19 @@ def submit_landing(root, tool_file, branches, tips, reviewed_by, expect_main=Non
 def review_lines(root, branches, tips):
     """`REVIEW <branch> <tip>: <verdict> by <reviewer>/<model> (<id>)[, carried from <sha> over N
     main merge(s)]` for each branch with a verdict queued at the tip submitted
-    (kitlib.landing.verdicts), so the submission shows the review on record. Read only, and only for
-    the reader: a branch with no entry at its tip, or a queue that cannot be read, has no line
-    (the landing's own checks decide; this decides nothing)."""
+    (kitlib.landing.verdicts), or `REVIEW <branch> <tip>: none needed ...` for one with none that
+    needs none (needless), so the submission shows the review on record. Read only, and only for
+    the reader: a branch with neither, or a queue that cannot be read, has no line (the landing's own
+    checks decide; this decides nothing)."""
     common, _ = repo.common_dir(root)
     if not common:
         return []
     lines = []
     for b, t in zip(branches, tips):
-        e, _why = verdict_entry.queued_at(common, b, t)
+        e, why = verdict_entry.queued_at(common, b, t)
         if e is None:
+            line = needless(root, b, t)[0] if why == verdict_entry.NONE_QUEUED else None
+            lines += [line] if line else []
             continue
         c = e.get(verdict_entry.CARRIED)
         more = ''

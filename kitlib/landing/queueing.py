@@ -1,6 +1,7 @@
 """The verdict queue's two writes a lead makes before a landing (docs/gate-landing-policy.md): queue
 a reviewed branch's verdict (`verdict.py add`) and carry a queued verdict to the branch's head after
-a main sync (`verdict.py carry`). The checks and the queue itself are kitlib.landing.verdicts'; this
+a main sync (`verdict.py carry`); and what a change needs reviewed, for them and for the landing. The
+checks and the queue itself are kitlib.landing.verdicts', the rule kitlib.config.policy.review_why's; this
 is what reads the repository for them and words the outcome, the one copy every entry calls.
 
   queue(root, common_dir, entry, follow_ups, readers)   verdict.py add
@@ -8,8 +9,11 @@ is what reads the repository for them and words the outcome, the one copy every 
   host_readers(load, strict)     the readers(name) queue asks: the review host's reader of a name
   main_as_fetched(root)          (main as last fetched, None) or (None, why); no network
   follow_up_states(root, ids, branch, tip, main)        the --follow-up records' states
-  test_source(root)              the repo module map's test-source test
-  new_sources(root, rng)         the range's new non-test source files and classes
+  review_need(root, cfg, rev, rng, strict)   (why a range needs a review or None, its new source
+                                 files and classes, the module map it changes): the last two are
+                                 what needs a design
+  test_source(root, cfg, rev, rng)   the test-source test of the module map at the base `rev`
+  new_sources(root, rng, cfg, rev, art)   the range's new non-test source files and classes
 
 Each write gives a kitlib.gate.Outcome whose code is verdict.py's exit code: DONE 0; NOT_DONE 1 (git
 or a file gave no answer, a carry refused, nothing queued); USAGE 2 (a malformed entry, with the
@@ -18,10 +22,13 @@ mismatch, the reviewer's SEND BACK, report lines, follow-up, design approval, li
 TIP_MISMATCH 3. Its lines are what verdict.py prints, in order. Nothing here prints or exits.
 """
 import os
+import posixpath
 
 from kitlib import config as kconfig
 from kitlib import gate as G
-from kitlib.git import refs
+from kitlib.config import policy
+from kitlib.gate import runner
+from kitlib.git import cmd, refs
 from kitlib.landing import verdicts
 from kitlib.records import verdict_entry
 
@@ -58,24 +65,82 @@ def follow_up_states(root, ids, branch, tip, main):
     return got
 
 
-def test_source(root):
-    """The repo module map's ModuleMap.is_test_source (.kit.json "modules".map), or the default
-    map's (DEFAULT_TEST_SOURCES) when none is named or it cannot be read."""
-    from kitlib.modulemap import MapError, ModuleMap, load_map
-    from kitlib.modulemap.check import map_paths
+def review_need(root, cfg, rev, rng, strict=()):
+    """`(why, new, map_path)` of the range `rng` (`<base>..<tip>`): why it needs a review
+    (policy.review_why), or None; and what in it needs a design, the new source files and classes
+    `new` and the module map `map_path` it changes (else None). `cfg` and `rev` are the BASE's (its
+    config, its commit): the level and the map a change is judged by are never its own. `strict`: true
+    when it changes a strict path. At `none` nothing is read; at `architecture` `new` leaves out art
+    scripts (policy.art_script); at `all` a map change alone needs no design, so map_path is None.
+    VerdictError when git or the map gives no answer."""
+    level = policy.review_level(cfg)
+    new, map_path = [], None
+    if level != 'none':
+        new = new_sources(root, rng, cfg, rev, art=level == 'all')
+    if level == 'architecture':
+        named = map_named(cfg)
+        if named and changes(root, rng, rev, (named,)):
+            map_path = named
+    return policy.review_why(level, new, map_path, strict), new, map_path
+
+
+def map_named(cfg):
+    """The module map `cfg` names ("modules".map) as git writes its path, or None."""
+    named = cfg.section('modules')['map']
+    return posixpath.normpath(named.strip().replace('\\', '/')) if named else None
+
+
+def changes(root, rng, main, paths):
+    """True when the range `rng` changes one of `paths` (repo-relative) itself: from its own merge
+    base and, as verdicts.new_sources counts files, from the merge base of its tip with `main`, so
+    what a sync merge brought from main is not the range's. VerdictError when git gives no answer."""
+    base, _, tip = rng.partition('..')
+    start, why = refs.merge_base(base, tip, root)
+    if not start:
+        raise verdict_entry.VerdictError('the range %s: %s' % (rng, why or 'no common commit'))
+    for start in dict.fromkeys((start, refs.merge_base(tip, main, root)[0] or start)):
+        found, why = runner.changed_between(root, start, tip)
+        if found is None:
+            raise verdict_entry.VerdictError('the range %s: git cannot list its paths: %s' % (rng, why))
+        if not set(paths) & set(found):
+            return False
+    return True
+
+
+def test_source(root, cfg, rev, rng):
+    """ModuleMap.is_test_source of the module map the base's config `cfg` names ("modules".map), as
+    the base commit `rev` holds it, or of the default test sources (DEFAULT_TEST_SOURCES) when it
+    names none. A named map that is missing there or unusable is VerdictError, except for the range
+    `rng` that repairs it (it changes that file, or the `.kit.json` that names it): that one has the
+    default test sources, never its own copy of the map, so it does not judge itself."""
+    from kitlib.config.load import CONFIG_NAME
+    from kitlib.config.types import parse_json
+    from kitlib.modulemap import MapError, ModuleMap
+    default = ModuleMap({'modules': {}}).is_test_source
+    named = map_named(cfg)
+    if not named:
+        return default
+    where = '%s:%s' % (rev, named)
     try:
-        return load_map(map_paths(root, kconfig.load(root), require_owner=False)[0]).is_test_source
-    except (MapError, kconfig.ConfigError, OSError):
-        return ModuleMap({'modules': {}}).is_test_source
+        r = cmd.call(['show', where], root)
+        if r.rc != 0:
+            raise MapError('git show %s: %s' % (where, r.err or 'exit %s' % r.rc))
+        return ModuleMap(parse_json(cmd.text(r.out).lstrip('\ufeff'), where), where).is_test_source
+    except (MapError, kconfig.ConfigError) as e:
+        if changes(root, rng, rev, (named, CONFIG_NAME)):
+            return default
+        raise verdict_entry.VerdictError('the module map the base names cannot be used: %s' % e)
 
 
-def new_sources(root, rng):
+def new_sources(root, rng, cfg, rev, art=True):
     """verdicts.new_sources for the range `rng` in `root`, with kitlib.docs.codemap's source
-    extensions and type patterns, the repo's test sources (test_source) and main as fetched."""
+    extensions and type patterns, the test sources of the module map at the base (test_source: `cfg`
+    its config, `rev` its commit) and `rev` as main; art scripts left out when not `art`."""
     from kitlib.docs import codemap
-    main, _ = main_as_fetched(root)
-    return verdicts.new_sources(root, rng, codemap.EXTS, test_source(root),
-                                (('.gd', codemap.GD_TYPE), (None, codemap.TYPE)), main)
+    is_test = test_source(root, cfg, rev, rng)
+    return verdicts.new_sources(root, rng, codemap.EXTS,
+                                is_test if art else lambda p: is_test(p) or policy.art_script(p),
+                                (('.gd', codemap.GD_TYPE), (None, codemap.TYPE)), rev)
 
 
 def _outcome(write):
@@ -132,7 +197,6 @@ def queue(root, common_dir, entry, follow_ups, readers):
 
 
 def _queue(root, common_dir, entry, follow_ups, readers):
-    main = main_as_fetched(root)[0] if follow_ups else None
     well = not verdict_entry.check(entry, stored=False)
     if well and (why := verdicts.self_review_why(entry)):
         raise verdicts.SelfReview(why)
@@ -144,12 +208,17 @@ def _queue(root, common_dir, entry, follow_ups, readers):
         else:
             seen = verdicts.seen_models(entry, readers('agent_models'))
             said = verdicts.seen_verdicts(entry, readers('agent_verdict'))
+    main, unread = main_as_fetched(root) if well else (None, None)
     states = (follow_up_states(root, follow_ups, entry['branch'], entry['tip'], main) if well
               else None)
-    new = new_sources(root, entry['range']) if well else None
-    approval = verdicts.design_approval(root, entry['branch']) if new else None
+    new = map_path = approval = None
+    if well:
+        cfg = _config_at(root, main, unread)
+        _why, new, map_path = review_need(root, cfg, main, entry['range'])
+        if new or map_path:
+            approval = verdicts.design_approval(root, entry['branch'])
     _, stored = verdicts.add(common_dir, entry, seen=seen, said=said, follow_ups=states,
-                             new=new, approval=approval)
+                             new=new, approval=approval, map_path=map_path)
     lines = []
     for rid in sorted(r for r, models in seen.items() if not models):
         lines.append('NOTE: --reviewer-model %s is not checked: no transcript found for the '
@@ -160,6 +229,19 @@ def _queue(root, common_dir, entry, follow_ups, readers):
     lines += verdicts.said_lines(stored, said)
     lines.append('QUEUED %s %s' % (stored['branch'], stored['tip']))
     return G.Outcome(DONE, lines)
+
+
+def _config_at(root, main, why):
+    """The config `main` (main as fetched) holds; VerdictError when `main` is None (`why`), or it
+    cannot be read."""
+    if not main:
+        raise verdict_entry.VerdictError('main as fetched cannot be read: %s; fetch first; nothing was '
+                                         'queued' % why)
+    try:
+        return kconfig.load_at(root, main)
+    except kconfig.ConfigError as e:
+        raise verdict_entry.VerdictError('the kit configuration of main as fetched cannot be read: %s; '
+                                         'nothing was queued' % e)
 
 
 def carry(root, common_dir, branch):

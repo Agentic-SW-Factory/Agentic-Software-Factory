@@ -1,6 +1,6 @@
 """kitlib.landing.checks and strict paths (docs/gate-landing-policy.md "Strict paths"): a branch that changes a path
-matching the list in kitlib/gate/strict_defaults.py, read from the base and never from the branch,
-lands only alone, with a queued verdict (kitlib.landing.verdicts) at its tip from a strong-tier
+matching the list in kitlib/gate/strict_defaults.py, read from the base and never from the branch
+(a base with no such file has no strict path), lands only alone, with a queued verdict (kitlib.landing.verdicts) at its tip from a strong-tier
 reviewer who is not its author, whoever built it; its merged gate then runs fresh (its
 selection, nothing reused) whatever the caller passed. Anything unreadable refuses (fail closed). The landing tests are split
 over three modules so each one's real-git run stays well under the test pool's unit timeout: this
@@ -20,14 +20,19 @@ from tests.landing import test_land
 
 BRANCH = test_land.BRANCH
 LIST_FILE = 'kitlib/gate/strict_defaults.py'    # read at the base (checks.STRICT_FILE)
-STRICT = 'kitlib/gate/thing.py'     # matches kitlib/gate/** of the running kit's STRICT_DEFAULTS
+STRICT = 'kitlib/gate/thing.py'     # matches kitlib/gate/** of the kit's STRICT_DEFAULTS
 REVIEWER = {'verdict': 'LAND', 'risk': 'High', 'reviewer': 'pm-kit:reviewer',
             'reviewer_model': 'opus', 'reviewer_id': 'agent-r1',
             'author': 'Kit Test / strong-worker', 'session': 'coord-1', 'records': []}
 
 
 class StrictCase(test_land.LandCase):
+    """The base holds the kit's own strict list, as only a base with the file has strict paths."""
     REVIEW_TIPS = False     # every verdict here is queued (or not) by the test itself
+
+    def setUp(self):
+        super().setUp()
+        self.main = fixtures.strict_list(self.repo)
 
     def common(self):
         common, why = repomod.common_dir(self.repo.root)
@@ -68,11 +73,14 @@ class StrictCase(test_land.LandCase):
 
 
 class NeedsAVerdict(StrictCase):
-    def test_a_strict_change_with_no_queued_verdict_is_refused(self):
+    def test_a_strict_change_with_no_queued_verdict_is_refused_at_every_level(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n', 'a.py': 'a\n'})
-        _, out, _ = self.land_it(BRANCH, tip)
-        self.assert_refused(out, '%s changes strict path %s' % (BRANCH, STRICT),
-                            'none is queued for it')
+        for level in ('none', 'architecture', 'all'):
+            with self.subTest(level):
+                self.on_main({'.kit.json': json.dumps({'gate': self.GATE, 'repo': {'review': level}})})
+                _, out, _ = self.land_it(BRANCH, tip)
+                self.assert_refused(out, '%s changes strict path %s' % (BRANCH, STRICT),
+                                    'none is queued for it: it needs a review: it changes a strict path')
 
     def test_a_verdict_from_a_model_below_the_strong_tier_is_refused(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n'})

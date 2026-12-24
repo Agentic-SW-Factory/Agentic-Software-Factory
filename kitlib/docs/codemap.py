@@ -21,12 +21,12 @@ import re
 import warnings
 from collections import OrderedDict
 
+from kitlib.config import policy
 from kitlib.docs import budget
 from kitlib.git import cmd
 from kitlib.host import registry
 
-EXTS = ('.java', '.kt', '.kts', '.cs', '.razor', '.py', '.ps1', '.js', '.ts', '.tsx', '.go', '.rs',
-        '.c', '.cpp', '.h', '.hpp', '.gd', '.gdshader')
+EXTS = policy.SOURCE_SUFFIXES
 TYPE = re.compile(r'^\s*(?:(?:public|internal|protected|private|static|final|abstract|sealed|partial|readonly|data|open)\s+)*'
                   r'(class|interface|enum|record|struct|object)\s+([A-Za-z_]\w*)')
 MEMBER = re.compile(r'^\s{2,8}(?:(?:public|internal|protected|private|static|final|abstract|virtual|override|async|'

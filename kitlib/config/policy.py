@@ -1,4 +1,5 @@
-"""Kit policy read from config: heavy programs, roles, the kinds table, the repo hook module, and content paths.
+"""Kit policy read from config: heavy programs, roles, the kinds table, the repo hook module, content paths,
+and the review level.
 
 Heavy programs (ARCHITECTURE.md "Kinds": a program is heavy because it is on the heavy list).
   HEAVY_DEFAULTS are the kit's (on Linux LINUX_HEAVY_DEFAULTS too); `.kit.json` "heavy".programs
@@ -35,6 +36,12 @@ Content paths (docs/gate-run.md "Docs-only changes"). content_path(path, spec) i
   opened) is a doc, a test (is_test_path), a bytecode cache (bytecode) or content under the main
   checkout's config; the guard's design-first rule lets that write through without a design
   (docs/guard-rules.md `design-first`).
+
+Review level (docs/gate-landing-policy.md "Which changes need a review"). review_level(cfg) is the
+  repository's `"repo".review`; review_why(level, new, map_path, strict) says why a change needs a
+  review, or None: the one rule the landing, a submission and `verdict.py add` decide by, given what
+  kitlib.landing.queueing.review_need reads. art_script(path) names the scripts `architecture` leaves
+  out; the guard's design-first rule reads the level, SOURCE_SUFFIXES and art_script alone.
 """
 import contextlib
 import copy
@@ -141,8 +148,49 @@ def is_test_path(path, globs=DEFAULT_TEST_SOURCES):
     return any(fnmatch.fnmatchcase(low, g.lower()) for g in globs)
 
 
+# A source file's suffixes: what a new file must end in to need a review at `architecture`, and what
+# kitlib.docs.codemap reads (its EXTS).
+SOURCE_SUFFIXES = ('.java', '.kt', '.kts', '.cs', '.razor', '.py', '.ps1', '.js', '.ts', '.tsx', '.go', '.rs',
+                   '.c', '.cpp', '.h', '.hpp', '.gd', '.gdshader')
+
+
+def review_level(cfg):
+    """`"repo".review` as `.kit.json` writes it; unset, `architecture`, or `none` with no `.kit.json`."""
+    return cfg.written('repo', 'review') or ('architecture' if cfg.found else 'none')
+
+
+def review_why(level, new, map_path, strict=()):
+    """Why a change needs a review at `level`, or None. `new`: the new source files and classes it adds;
+    `map_path`: the module map when it changes it, else None; `strict`: true when it changes a strict path
+    (reviewed at every level). Pure."""
+    if strict:
+        return 'it changes a strict path'
+    if level == 'all':
+        return '"repo".review is all'
+    if level == 'architecture' and (new or map_path):
+        return 'it ' + change_says(new, map_path)
+    return None
+
+
+def change_says(new, map_path):
+    """`adds <new, five at most>`, `changes the module map <map_path>`, or both. Pure."""
+    said = []
+    if new:
+        said.append('adds %s%s' % (', '.join(new[:5]), ' and %d more' % (len(new) - 5) if len(new) > 5 else ''))
+    if map_path:
+        said.append('changes the module map %s' % map_path)
+    return ' and '.join(said)
+
+
+def art_script(path):
+    """True when the repo-relative `path` (either slash, case ignored) is a `.py` under a folder named
+    `blender`: a script that makes art, which needs no review at `architecture`."""
+    parts = path.replace('\\', '/').lower().split('/')
+    return parts[-1].endswith('.py') and 'blender' in parts[:-1]
+
+
 # What runs or builds as code: a content path never ends in one (content_path). A superset of
-# kitlib.docs.codemap.EXTS, kitlib.modulemap.detectors.paths.CODE_EXT and kitlib.guard.commands.EXE_SUFFIXES,
+# SOURCE_SUFFIXES, kitlib.modulemap.detectors.paths.CODE_EXT and kitlib.guard.commands.EXE_SUFFIXES,
 # which this layer cannot import; tests/config/test_policy.py holds it to them.
 CODE_SUFFIXES = (
     # source

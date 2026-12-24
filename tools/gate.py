@@ -29,9 +29,9 @@
       form, and every step in full once when the merge changes a gate config file; no flag makes
       it --full. --fresh runs every selected step: nothing is read from or stored in the gate
       cache (docs/gate-landing-policy.md "Gate reuse"). --submit: started detached;
-      prints a REVIEW line for each branch whose queued verdict is at the tip submitted, then the
-      one SUBMITTED line with its wait-result command, and exits 0; it needs --reviewed-by,
-      before --submit: the reviewer id of the verdict queued at the tip (as tools/land.py)
+      prints a REVIEW line for the branch when a verdict is queued at the tip or none is needed, then
+      the one SUBMITTED line with its wait-result command, and exits 0; with a verdict queued it needs
+      --reviewed-by, before --submit: the reviewer id of that verdict (as tools/land.py)
   gate.py [-C DIR] --rerun [--slug S] [--log-dir D]
       after a red whole run (--full or default-mode) of a clean tree: rerun only its failing
       test classes, each paired
@@ -186,7 +186,7 @@ def land_parser():
                    help='after landing, keep the remote branch, the worktree and the local branch')
     p.add_argument('--reviewed-by', dest='reviewed_by', action='append', default=[],
                    metavar='REVIEWER_ID',
-                   help='--submit: the reviewer id of the verdict queued at the tip (required)')
+                   help='--submit: the reviewer id of the verdict queued at the tip, when one is')
     p.add_argument('--submit', action='store_true',
                    help='start the landing detached; print the wait-result command and exit 0')
     p.add_argument(submitmod.FLAG, dest='submitted', metavar='PAYLOAD', help=argparse.SUPPRESS)

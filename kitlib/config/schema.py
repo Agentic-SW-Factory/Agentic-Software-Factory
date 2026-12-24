@@ -29,6 +29,7 @@ class _Null(T):
 NAME_RE = r'[A-Za-z0-9][A-Za-z0-9._-]*'
 MODULE_RE = r'[A-Za-z_][A-Za-z0-9_]*'
 STAGES = ('first', 'main', 'last')
+REVIEW_LEVELS = ('none', 'architecture', 'all')     # "repo".review (kitlib.config.policy.review_level)
 
 Strs = ListOf(Str())
 BRANCH_TEMPLATE = Str(pattern=r'[^{}]*\{slug\}[^{}]*', what='a branch name holding {slug} once')
@@ -197,6 +198,7 @@ SECTIONS = {
                                    'per-host worktree folders, keyed by hosts.json host name '
                                    '(docs/new-worktree.md "Hosts")'),
         'tools_dir': Field(RelPath(), 'tools', 'where repo tools and the hook module live'),
+        'review': Field(Enum(*REVIEW_LEVELS), None, 'which changes need a design and a code review (docs/gate-landing-policy.md "Which changes need a review"): none; architecture, a new non-test source file or class or a change of the module map; or all; the kit\'s own strict paths are reviewed at every level; unset: architecture, or none with no .kit.json'),
         'push_block': Field(Bool(), False, 'pre-push refuses a push to main without a gate-OK record; a delete or a forced push of main is refused whatever it says'),
     },
     'owner': {

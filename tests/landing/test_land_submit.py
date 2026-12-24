@@ -355,7 +355,8 @@ class ReviewLines(SubmitCase):
 class NamedReview(SubmitCase):
     """A submission names the review each branch lands on, --reviewed-by <reviewer id> before
     --submit (submit.named_review; docs/gate-landing.md "Submitting a landing"), so the review shows on
-    the command line the host's permission check reads. Missing or miscounted: USAGE with an
+    the command line the host's permission check reads; a branch that needs no review and has none
+    takes no id. Missing or miscounted: USAGE with an
     Instead: line, the command in the land permission rule's form with the queued ids; a wrong id,
     or no usable verdict at the tip: REFUSED, no Instead: line. Nothing written either way."""
     AGAIN = staticmethod(lambda ids: 'again ' + ' '.join(ids))
@@ -393,7 +394,7 @@ class NamedReview(SubmitCase):
         self.assertEqual(out.code, G.USAGE, out.lines)
         self.assertTrue(out.lines[0].startswith('USAGE: a submission names the review each '
                                                 'branch lands on: one --reviewed-by'), out.lines)
-        self.assertIn('(0 given for 1 branch)', out.lines[0])
+        self.assertIn('(0 given for 1 verdict)', out.lines[0])
         self.assertEqual(out.lines[1:], ['Instead: again agent-r1'])
         self.assert_nothing_written(out, detach, [BRANCH])
 
@@ -414,7 +415,7 @@ class NamedReview(SubmitCase):
         out, detach = self.named([BRANCH], [old], ['agent-r1'])
         self.assertEqual(out.code, G.REFUSED, out.lines)
         self.assertIn('kit/feature: it lands only with a queued verdict (tools/verdict.py add), '
-                      'and none is queued for it', out.lines[0])
+                      'and none is queued for it: it needs a review: it adds a.py', out.lines[0])
         self.assert_nothing_written(out, detach, [BRANCH])
         out, detach = self.named([BRANCH], [old], [])     # no Instead: with nothing queued
         self.assertEqual((out.code, len(out.lines)), (G.REFUSED, 1), out.lines)
@@ -486,7 +487,7 @@ class NamedReview(SubmitCase):
         self.queue('kit/b', tb, reviewer_id='agent-r2')
         out, detach = self.named(['kit/a', 'kit/b'], [ta, tb], ['agent-r1'])
         self.assertEqual(out.code, G.USAGE, out.lines)
-        self.assertIn('(1 given for 2 branches)', out.lines[0])
+        self.assertIn('(1 given for 2 verdicts)', out.lines[0])
         self.assertEqual(out.lines[1:], ['Instead: again agent-r1 agent-r2'])
         self.assert_nothing_written(out, detach, ['kit/a', 'kit/b'])
         out, detach = self.named(['kit/a', 'kit/b'], [ta, tb], ['agent-r2', 'agent-r1'])
@@ -495,6 +496,19 @@ class NamedReview(SubmitCase):
         self.assert_nothing_written(out, detach, ['kit/a', 'kit/b'])
         out, _ = self.named(['kit/a', 'kit/b'], [ta, tb], ['agent-r1', 'agent-r2'])
         self.assertEqual(out.code, G.OK, out.lines)
+
+    def test_a_branch_that_needs_no_review_takes_no_id(self):
+        _, ta = self.branch('a', {'a.py': 'a\n'})
+        _, tb = self.branch('b', {'README.md': 'b\n'})
+        self.queue('kit/a', ta)
+        out, detach = self.named(['kit/b'], [tb], ['agent-r1'])
+        self.assertEqual(out.code, G.USAGE, out.lines)
+        self.assertIn('(1 given for 0 verdicts)', out.lines[0])
+        self.assert_nothing_written(out, detach, ['kit/b'])
+        out, _ = self.named(['kit/b', 'kit/a'], [tb, ta], ['agent-r1'])
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(out.lines[0], 'REVIEW kit/b %s: none needed ("repo".review architecture)' % tb)
+        self.assertTrue(out.lines[1].startswith('REVIEW kit/a %s: LAND by ' % ta), out.lines)
 
     def test_the_instead_command_is_one_the_land_permission_rule_allows(self):
         """submit.again_line in the rule's form: forward slashes (the rules deny a backslash),

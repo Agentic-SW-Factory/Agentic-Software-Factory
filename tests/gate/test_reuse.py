@@ -245,6 +245,7 @@ class Strict(ReuseCase):
         self.assertIn('strict_paths', str(caught.exception))
 
     def test_a_strict_path_change_reads_and_stores_nothing(self):
+        self.main = fixtures.strict_list(self.repo)
         path = reuse.STRICT_DEFAULTS[0].replace('**', 'strict.py')
         why = 'a strict path changes: %s' % path
         wt, tip = self.branch('feature', dict(SRC, **{path: 'x = 1\n'}))

@@ -67,10 +67,12 @@
                  verdict carried to the tip, tools/verdict.py carry, counts only when
                  kitlib.landing.carry passes it again here against the base); its
                  merged gate then runs fresh (nothing reused). Then the verdict check
-                 (Lander.verdict_check): every other branch, each of a batch, lands only with a
+                 (Lander.verdict_check): every other branch, each of a batch, that needs a review
+                 (docs/gate-landing-policy.md "Which changes need a review") lands only with a
                  verdict queued for its tip by any reviewer who is not its author (a High-risk
                  one: a strong-tier reviewer, verdicts.tier_why), a carried one
-                 checked the same way. Any miss: REFUSED, the lock released, nothing
+                 checked the same way; one that needs none and has none lands with the line
+                 `REVIEW <branch> <tip>: none needed ...`. Any miss: REFUSED, the lock released, nothing
                  merged. Last, the scope check (Lander.scope_check): every path the branch changes
                  in a scope of a record it holds (a PM data store member `<area>/<path>` read
                  as <path> when the repository has no top-level <area> at the merge base or
@@ -207,7 +209,8 @@ the resource never leaves it while it holds the lock file. A landing waiting at 
 (take) that the machine lock is asked to stop ends NOT RUN.
 
 `land.py --check-strict BRANCH` (check_strict()) is the strict check's dry run: read-only, no lock
-and no verdict, it says whether each branch changes a strict path (Lander.strict_paths).
+and no verdict, it says whether each branch changes a strict path (Lander.strict_paths) and
+whether it needs a review (Lander.review_why).
 
 A batch (several branches, one --expect-tip each, merged in the order given): every branch passes
 the locked checks, and no tip may contain another; a branch that changes a strict path or a gate
@@ -367,8 +370,10 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         self.landed_at = None       # the remote's main once verified to hold the merge: the merge,
                                     # or a commit on top of it pushed right after
         self.scope_notes = []       # scope-check NOTE lines, said before the LANDED line
-        self.scope_warnings = []    # scope-check misses while SCOPE_REFUSES is False, said after it
+        self.scope_warnings = []    # scope-check misses while SCOPE_REFUSES is False, and a branch with
+                                    # no review and no checks (unchecked), said after it
         self.scope_reads = {}       # the stores the scope check read once per landing: key -> read
+        self.unreviewed = []        # branches that need no review and have none (verdict_check)
         self.strict_hits = {}       # branch -> the strict paths it changes (strict_check)
         self.strict_review = None   # the verdict entry a strict branch lands with (strict_check)
         self.strict_carry = None    # its carry facts, checked again here, when it was carried
@@ -1101,6 +1106,9 @@ class Lander(Checks, Merge, MergedGate, Push, After):
                 rr.base = self.expect_main
                 self.result_runs.append(rr)
                 self.say(rr.start()[1])
+        for b, t in self.pairs:
+            if b in self.unreviewed:
+                self.say(self.no_review_line(b, t))
         started = gate_ok.utc()
         failed = self.merge_batch()
         if failed is not None:
@@ -1129,6 +1137,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
                                           'did not move %s from the base %s'
                                           % (self.branch, main_b, base[:10])],
                              verdict=out.facts.get('verdict'), undone=True)
+        self.scope_warnings += self.unchecked(out)
         why = self.push(started, out.facts.get('results'))
         if why:
             self.release()
@@ -1147,6 +1156,14 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         return G.Outcome(G.OK, out.lines + tidy + synced + self.scope_notes + landed,
                          merge=self.merge,
                          verdict=out.facts.get('verdict'), cleanup=self.cleanup)
+
+    def unchecked(self, out):
+        """The WARNING of each branch landing with no review while the merged gate `out` found no
+        checks to run (runner.NO_CHECKS)."""
+        if runner.NO_CHECKS not in out.lines:
+            return []
+        return ['WARNING: %s landed with no review and no checks: give this repository a gate ("gate" in '
+                '.kit.json)' % b for b in self.branches if b in self.unreviewed]
 
     def prior_records(self):
         """The result records naming the tips, as before this landing: a submitted landing's own
@@ -1175,44 +1192,55 @@ def land(root, branch, expect_main, expect_tip, **kw):
     return Lander(root, branch, expect_main, expect_tip, **kw).run()
 
 
-def check_strict(root, branches):
-    """Read-only, the dry strict check a coordinator runs before it picks a reviewer (docs/gate-landing-policy.md
-    "Strict paths"): for each of `branches`, its local tip against `<remote>/<main>` as last
-    fetched (runner.default_base; no fetch), decided by Lander.strict_paths, the matcher
-    strict_check refuses by. An OK Outcome, one line per branch: `STRICT <branch>: <paths>: ...`
-    or `NOT STRICT <branch>: ...`. Takes no lock, needs no verdict and writes nothing. REFUSED
-    when the config, the base, a branch or the strict paths cannot be read."""
+def as_fetched(root, branches, tips):
+    """`(Lander, ref)` to ask what the landing of `branches` at `tips` would check, with no lock,
+    fetch or write: its base is `ref`, `<remote>/<main>` as last fetched (runner.default_base), its
+    config the one that commit holds, as a landing's is; or `(None, why)`."""
+    lander = Lander(root, list(branches), None, list(tips))
     try:
-        cfg = kconfig.load(root)
+        ref, why = runner.default_base(kconfig.load(root), root)
+        lander.expect_main = refs.resolve(ref, root)[0] if ref else None
+        if not lander.expect_main:
+            return None, 'no base to check against: %s' % (why or '%s does not resolve' % ref)
+        lander.cfg = kconfig.load_at(root, lander.expect_main)
     except ConfigError as e:
-        return G.Outcome(G.REFUSED, ['REFUSED: the config of %s: %s' % (root, e)])
-    ref, why = runner.default_base(cfg, root)
-    base = refs.resolve(ref, root)[0] if ref else None
-    if not base:
-        return G.Outcome(G.REFUSED, ['REFUSED: no base to check against: %s' % (
-            why or '%s does not resolve' % ref)])
+        return None, 'the config of %s: %s' % (root, e)
+    return lander, ref
+
+
+def check_strict(root, branches):
+    """Read-only, the dry check a coordinator runs before it picks a reviewer (docs/gate-landing-policy.md
+    "Strict paths", "Which changes need a review"): for each of `branches`, its local tip against
+    `<remote>/<main>` as last fetched (as_fetched), decided by Lander.strict_paths, the matcher
+    strict_check refuses by, and Lander.review_why. An OK Outcome, two lines per branch: `STRICT
+    <branch>: <paths>: ...` or `NOT STRICT <branch>: ...`, then `REVIEW NEEDED <branch>: <why>` or
+    `NO REVIEW NEEDED <branch>`. Takes no lock, needs no verdict and writes nothing. REFUSED when
+    the config, the base, a branch, the strict paths or the need cannot be read."""
     tips = []
     for b in branches:
         tip = None if refs.bad_rev(b) else refs.resolve('refs/heads/%s' % b, root)[0]
         if not tip:
             return G.Outcome(G.REFUSED, ['REFUSED: no branch %s in this repository' % b])
         tips.append(tip)
-    lander = Lander(root, list(branches), None, tips)
-    lander.cfg, lander.expect_main = cfg, base
-    hits, why = lander.strict_paths()
+    lander, ref = as_fetched(root, branches, tips)
+    hits, why = lander.strict_paths() if lander else (None, ref)
     if why:
         return G.Outcome(G.REFUSED, ['REFUSED: %s' % why])
     lines = []
     for b, t in zip(branches, tips):
-        on = 'tip %s, base %s %s' % (t[:10], ref, base[:10])
+        on = 'tip %s, base %s %s' % (t[:10], ref, lander.expect_main[:10])
         found = hits.get(b)
-        if not found:
+        need, why = lander.review_why(t, bool(found))
+        if why:
+            return G.Outcome(G.REFUSED, ['REFUSED: %s: %s' % (b, why)])
+        if found:
+            more = len(found) - STRICT_SHOWN
+            lines.append('STRICT %s: %s%s (%s): its reviewer must run on a strong-tier model, and it '
+                         'lands alone' % (b, ', '.join(found[:STRICT_SHOWN]),
+                                          ' and %d more' % more if more > 0 else '', on))
+        else:
             lines.append('NOT STRICT %s: no strict path changed (%s)' % (b, on))
-            continue
-        more = len(found) - STRICT_SHOWN
-        lines.append('STRICT %s: %s%s (%s): its reviewer must run on a strong-tier model, and it '
-                     'lands alone' % (b, ', '.join(found[:STRICT_SHOWN]),
-                                      ' and %d more' % more if more > 0 else '', on))
+        lines.append('REVIEW NEEDED %s: %s' % (b, need) if need else 'NO REVIEW NEEDED %s' % b)
     return G.Outcome(G.OK, lines)
 
 

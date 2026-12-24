@@ -48,10 +48,11 @@ REVIEW = {'verdict': 'LAND', 'risk': 'Low', 'reviewer': 'pm-kit:reviewer',
 
 def queue_review(root, branches, tips):
     """A LAND verdict (REVIEW, by a reviewer who is not the author) queued for each branch of
-    `branches` at its tip of `tips` (one each, or lists, as a batch's --expect-tip): every landing
-    needs one (docs/gate-landing.md "Landing" step 4). Only for a branch with no entry at all and whose head
-    is that tip: an entry a test wrote is never replaced, and a tip that is not the branch's head
-    (a landing the test means to refuse earlier) gets none. The branches queued."""
+    `branches` at its tip of `tips` (one each, or lists, as a batch's --expect-tip): a change
+    that needs a review lands only with one (docs/gate-landing.md "Landing" step 4). Only for a
+    branch with no entry at all and whose head is that tip: an entry a test wrote is never
+    replaced, and a tip that is not the branch's head (a landing the test means to refuse earlier)
+    gets none. The branches queued."""
     from kitlib.landing import verdicts
     from kitlib.records import verdict_entry
     from kitlib.git import repo as repomod
@@ -71,6 +72,18 @@ def queue_review(root, branches, tips):
             continue            # not a branch the queue takes: the landing refuses it as before
         queued.append(b)
     return queued
+
+
+def strict_list(repo):
+    """Commit the kit's own strict list to main of `repo` and push it, as only a base that holds the
+    file has strict paths (docs/gate-landing-policy.md "Strict paths"): the new main."""
+    from kitlib.gate import strict_defaults
+    from kitlib.landing import checks
+    with open(strict_defaults.__file__, encoding='utf-8') as f:
+        repo.write(checks.STRICT_FILE, f.read())
+    main = repo.commit('strict list', checks.STRICT_FILE)
+    repo.git('push', '-q', 'origin', 'main')
+    return main
 
 
 def test_env():

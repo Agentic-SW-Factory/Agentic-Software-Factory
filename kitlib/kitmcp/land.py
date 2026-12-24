@@ -82,8 +82,9 @@ TOOLS = {
                     'never waits for the landing: land_result does.',
                     _obj({'branches': _a('The branches to land, one or more (a batch).'),
                           'expect_tips': _a('The tip of each branch, in the same order (--expect-tip).'),
-                          'reviewed_by': _a('The reviewer id of each branch\'s queued verdict, in the '
-                                            'same order (--reviewed-by).'),
+                          'reviewed_by': _a('The reviewer id of the verdict of each branch that has one '
+                                            'queued, in the same order (--reviewed-by); absent when no '
+                                            'branch needs a review.'),
                           'expect_main': _d('The main the landing was planned on (--expect-main).'),
                           'summary': _d('The merge title after "Merge <branch>: " (--summary).'),
                           'wait': {'type': 'integer', 'description': 'Seconds, 0 or more, to wait for '
@@ -93,7 +94,7 @@ TOOLS = {
                                     'gate (--fresh).'},
                           'keep_branch': {'type': 'boolean', 'description': 'Keep the remote branch, '
                                           'the worktree and the local branch (--keep-branch).'}},
-                         ['branches', 'expect_tips', 'reviewed_by'], _MAIN)),
+                         ['branches', 'expect_tips'], _MAIN)),
     'land_result': ('A submitted landing\'s answer by its run id: the lines land.py --wait-result '
                     'gives, RESULT per branch, and its exit code.' + _RESULT, _obj(_RUN_ID, ['run_id'])),
     'gate_run': ('Start the branch gate of a linked worktree detached (gate.py -C <checkout>): the '
@@ -164,7 +165,7 @@ def t_land_submit(args, caller):
     from kitlib.landing import submit
     _strings(args, 'branches', 'expect_tips', 'reviewed_by')
     top = main_checkout(args)
-    branches, tips, reviewed_by = args['branches'], args['expect_tips'], args['reviewed_by']
+    branches, tips, reviewed_by = args['branches'], args['expect_tips'], list(args.get('reviewed_by') or [])
     if not branches:                # land.py's own checks before it calls, in its order
         raise ToolError('usage', 'name the branch to land (or several: a batch)', 'branches')
     if not tips:

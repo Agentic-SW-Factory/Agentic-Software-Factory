@@ -1,6 +1,7 @@
 """kitlib.landing.checks and strict paths (docs/gate-landing-policy.md "Strict paths"), split from test_land_strict so
 each module's real-git run stays well under the test pool's unit timeout: a verdict carried over
-main merges, the strict list read from the base, and the dry check (`land.py --check-strict`).
+main merges, the strict list read from the base (none there: no strict paths), and the dry check
+(`land.py --check-strict`).
 Fixtures: test_land_strict.StrictCase."""
 import os
 import subprocess
@@ -108,6 +109,14 @@ class ReadFromTheBase(StrictCase):
         _, out, _ = self.land_it(BRANCH, tip)
         self.assertEqual(out.code, G.OK, out.lines)
 
+    def test_a_base_with_no_list_has_no_strict_path(self):
+        os.remove(self.repo.path(*LIST_FILE.split('/')))
+        self.main = self.repo.commit('no list', LIST_FILE)
+        self.repo.git('push', '-q', 'origin', 'main')
+        _, tip = self.branch('feature', {STRICT: 'x = 1\n'})
+        out = land.check_strict(self.repo.root, [BRANCH])
+        self.assertTrue(out.lines[0].startswith('NOT STRICT %s:' % BRANCH), out.lines)
+
     def test_a_list_that_cannot_be_read_refuses_every_landing(self):
         self.on_main({LIST_FILE: 'STRICT_DEFAULTS = tuple(make())\n'})
         _, tip = self.branch('feature', {'a.py': 'a\n'})
@@ -118,7 +127,8 @@ class ReadFromTheBase(StrictCase):
 
 class DryCheck(StrictCase):
     """land.check_strict (`land.py BRANCH --check-strict`): before a reviewer is picked, it says
-    whether a branch changes a strict path, by the matcher the landing refuses by, against
+    whether a branch changes a strict path, by the matcher the landing refuses by, and on a second
+    line whether it needs a review and why, against
     <remote>/<main> as last fetched; it takes no lock, needs no verdict and writes nothing."""
     KIT = dict(StrictCase.KIT, owner={'email': gitfixture.EMAIL})     # the list file: owner-only
     LIST = "STRICT_DEFAULTS = (\n    'special/**',\n)\n"
@@ -136,15 +146,17 @@ class DryCheck(StrictCase):
 
     def test_a_strict_branch_and_a_plain_one_are_told_apart(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n', 'a.py': 'a\n'})
-        _, plain = self.branch('plain', {'b.py': 'b\n'})
+        _, plain = self.branch('plain', {'b.txt': 'b\n'})
         out = land.check_strict(self.repo.root, [BRANCH, 'kit/plain'])
         self.assertEqual(out.code, G.OK, out.lines)
-        self.assertEqual(len(out.lines), 2, out.lines)
+        self.assertEqual(len(out.lines), 4, out.lines)
         self.assertTrue(out.lines[0].startswith('STRICT %s: %s (tip %s, base ' % (
             BRANCH, STRICT, tip[:10])), out.lines)
         self.assertIn('strong-tier', out.lines[0])
-        self.assertTrue(out.lines[1].startswith('NOT STRICT kit/plain: no strict path changed '
+        self.assertEqual(out.lines[1], 'REVIEW NEEDED %s: it changes a strict path' % BRANCH)
+        self.assertTrue(out.lines[2].startswith('NOT STRICT kit/plain: no strict path changed '
                                                 '(tip %s, base ' % plain[:10]), out.lines)
+        self.assertEqual(out.lines[3], 'NO REVIEW NEEDED kit/plain')
         # the landing refuses the strict branch on the very path the dry check named
         _, refused, _ = self.land_it(BRANCH, tip)
         self.assert_refused(refused, '%s changes strict path %s:' % (BRANCH, STRICT))
@@ -157,7 +169,8 @@ class DryCheck(StrictCase):
         self.assertEqual(out.code, G.OK, out.lines)
         self.assertTrue(out.lines[0].startswith('STRICT kit/special: special/a.py ('), out.lines)
         # the base's list has only special/**: kitlib/gate/** is not strict in this repository
-        self.assertTrue(out.lines[1].startswith('NOT STRICT %s:' % BRANCH), out.lines)
+        self.assertTrue(out.lines[2].startswith('NOT STRICT %s:' % BRANCH), out.lines)
+        self.assertEqual(out.lines[3], 'REVIEW NEEDED %s: it adds %s' % (BRANCH, STRICT))
 
     def test_it_writes_nothing_takes_no_lock_and_needs_no_verdict(self):
         _, tip = self.branch('feature', {STRICT: 'x = 1\n'})

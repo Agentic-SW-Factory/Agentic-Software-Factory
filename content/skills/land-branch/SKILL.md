@@ -9,6 +9,8 @@ Submit each LAND at once. A session with the kit-land tools uses each tool first
 
 ## 1. Queue the verdict
 
+No review needed: skip to 2, no `--reviewed-by`.
+
 - `python <kit>/tools/verdict.py add -C <main checkout> --branch <branch> --tip <full sha> --verdict LAND --risk <Low|Medium|High> --reviewer <type> --reviewer-model <model> --reviewer-id <id> --author "<commit author> / <author agent type>" --range <base>..<tip> --session <session> [--follow-up <ID>]` (`<kit>/docs/gate-landing-policy.md` "Strict paths"). Refuses: own review at any risk; sub-strong reviewer at High; LAND over `Verdict: SEND BACK`; reviewer's report not naming `--tip`; no full `Checks:` line; plain LAND over UNMET Done-when; `--follow-up` with no open record, or naming a record the branch holds pulled that its landing closes (no `Part-of: <ID>` line); new non-test source file/class, and no approving design review: a record the branch holds pulled carrying `design_by` while its `## Design` is unchanged (skill branch-review, A.2). Tool: `verdict_add` (the same fields; `records`, `follow_ups` arrays).
 - `--author`: never an approval or ruling; hub commit: `PM kit hub / hub`; the landing reads the Owner-Approval trailer.
 - Main merged into reviewed branch: `python <kit>/tools/verdict.py carry -C <main checkout> --branch <branch>`. `CARRIED`: clean merge, verdict moves. `NOT CARRIED`: re-review, re-queue. Tool: `verdict_carry`.
@@ -21,7 +23,7 @@ Main checkout; one bare background call; flags before `--submit`:
 `python <kit>/tools/land.py -C <main checkout> <branch> --expect-tip <reviewed tip> --reviewed-by <reviewer id> --wait-result --submit`
 
 - Tool: `land_submit` (`branches`, `expect_tips`, `reviewed_by` arrays, same order; never waits), then `land_result` with `SUBMITTED`'s run id, again while `PENDING` (code 7, at most 10 s a call). Gate: `gate_run` (`checkout` a linked worktree), then `gate_result` likewise.
-- `--reviewed-by`: verdict's `reviewer_id` (Medium+: analyst's; never your own session). Batch: `--expect-tip` + `--reviewed-by` per branch, same order; miscount: USAGE + `Instead:`; no verdict: REFUSED.
+- `--reviewed-by`: verdict's `reviewer_id` (Medium+: analyst's; never your own session). Batch: `--expect-tip` per branch, `--reviewed-by` per reviewed branch, same order; miscount: USAGE + `Instead:`; no verdict: REFUSED.
 - Prints `REVIEW` lines, `SUBMITTED ... wait: ...` (missing: report), `RESULT`, JSON per branch; exit = landing's. Wait for host exit notice; no poll, sleep, Monitor (`<kit>/docs/gate-landing.md` "Submitting a landing", "Waiting in the same call").
 - Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue` (tool `land_queue` first; CLI fallback).
 - **Batches.** Queued submissions fold up to `"landing".batch_max` (default 5; 1: off); `FOLDED: ...`; may reorder. Profile **Landing** allows: several verdicts, same-tests or nested-tests branches only (`<kit>/docs/gate-landing.md` "Batch"); all or nothing. Strict, `.kit.json` branches: alone (`land.py --check-strict`).
@@ -63,7 +65,7 @@ Optional: sections 2-3 for its branch/batch; section 4 is coordinator's (lander 
 
 ## Never
 
-- Force-push; push other than main via landing; `git add -A`, `git commit -a`, others' changes; hand-close/amend records; `reset --hard`; `branch -D`/`--force`; `git worktree remove`/`git branch -d` from a worktree; land without verdict or on moved tip (unless `verdict.py carry`); jump queue, break a lock; `head` on native output.
+- Force-push; push other than main via landing; `git add -A`, `git commit -a`, others' changes; hand-close/amend records; `reset --hard`; `branch -D`/`--force`; `git worktree remove`/`git branch -d` from a worktree; land without a required verdict or on moved tip (unless `verdict.py carry`); jump queue, break a lock; `head` on native output.
 - Lander also never: edits code, scenes, tests, CI; resolves conflicts; judges readiness; removes unnamed worktrees/files; adds unbriefed flags, modules, cleanup.
 
 Details: `<kit>/docs/gate-run.md`, `<kit>/docs/gate-landing.md`, `<kit>/docs/gate-landing-policy.md`; `<kit>/docs/worktree-remove.md`.
