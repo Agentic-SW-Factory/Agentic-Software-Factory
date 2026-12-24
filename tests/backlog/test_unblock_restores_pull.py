@@ -10,10 +10,10 @@ import unittest
 from unittest import mock
 
 from kitlib.backlog import offer as omod
-from kitlib.backlog.errors import Failure
+from kitlib.backlog.errors import Failure, Usage
 from kitlib.backlog import plan_claim, plan_narrow
 from kitlib.git import refs
-from tests.backlog.helpers import BRANCH, TODAY, StoreCase, priced
+from tests.backlog.helpers import BRANCH, TODAY, StoreCase, priced, rec
 
 OTHER = 'tools/other-branch'
 NEWCOMER = 'tools/newcomer'
@@ -45,6 +45,25 @@ class RestoreCase(StoreCase):
 
     def pulled(self, rid='FOO', holder=OTHER, **over):
         self.seed(priced(rid, state='pulled', pulled_at='2026-10-01', pulled_by=holder, **over))
+
+    def pulled_unpriced(self, **over):
+        """An unpriced record in flight, as `pull --reason` leaves it."""
+        self.seed(rec('FOO', state='pulled', pulled_at='2026-10-01', pulled_by=OTHER,
+                      preempt='wanted now', preempt_by=OTHER, preempt_at='2026-10-01',
+                      displaced='-', **over))
+
+    def assert_preempted(self, opener):
+        """The restored pull of an unpriced record carries its pre-emption lines, which `check`
+        asks of it (the store write refuses the pull without them)."""
+        try:
+            change = opener()
+        except Usage as exc:
+            self.fail(str(exc))
+        self.assert_pulled('FOO', OTHER)
+        r = self.get('FOO')
+        self.assertEqual((r.get('preempt_by'), r.get('preempt_at'), r.all('displaced')),
+                         (OTHER, TODAY, ['-']))
+        self.assertIn('  preempt:    %s' % r.get('preempt'), change.lines)
 
     def block(self, rid='FOO', on=('owner',)):
         """Block `rid` on each of `on` in turn, each with its end (ENDS)."""
@@ -98,12 +117,27 @@ class Unblock(RestoreCase):
         change = self.unblock()
         self.assert_pulled('FOO', OTHER)
         self.assertEqual(self.get('FOO').get('pulled_session'), 'kit-a')
+        self.assertIsNone(self.get('FOO').get('preempt'))      # a priced pull needs none
         self.assertIn('UNBLOCKED FOO - state: pulled, blocked_on: -', change.lines)
         self.assertIn('  pull restored - state: pulled, pulled_by: %s, pulled_at: %s'
                       % (OTHER, TODAY), change.lines)
         self.assertFalse(any(line.startswith('  warning:') for line in change.lines))
         self.assertTrue(self.get('FOO').body.rstrip().endswith(
             'Unblocked (%s): pull by %s restored at %s.' % (TODAY, OTHER, self.tip(OTHER)[:10])))
+
+    def test_an_unpriced_record_gets_its_pull_back_as_a_pre_emption(self):
+        self.pulled_unpriced()
+        self.block()
+        self.assert_preempted(self.unblock)
+        self.block(on=('condition',))           # stopping it again drops them again
+        self.assertIsNone(self.get('FOO').get('preempt'))
+
+    def test_an_unpriced_design_pull_comes_back_as_a_pre_emption(self):
+        sha = self.repo.head()
+        self.pulled_unpriced(design=sha)
+        self.block()
+        self.assert_preempted(self.unblock)
+        self.assertEqual(self.get('FOO').get('design'), sha)
 
     def test_a_session_that_is_no_session_name_is_dropped(self):
         body = ('Stopped on branch %s at %s, branch kept.\nBlocked on upstream:client (%s): %s\n'
@@ -405,6 +439,11 @@ class Answer(RestoreCase):
         self.assertIn('## Owner answer (Action Hub, %s)' % AT, body)
         self.assertTrue(body.rstrip().endswith('Unblocked (%s): pull by %s restored at %s.'
                                                % (TODAY, OTHER, self.tip(OTHER)[:10])))
+
+    def test_the_answer_restores_an_unpriced_pull_as_a_pre_emption(self):
+        self.pulled_unpriced()
+        self.block()
+        self.assert_preempted(self.answer)
 
     def test_the_answer_restores_over_a_newer_pulls_collision_and_names_it(self):
         # KIT-CODEX-FULL-REVIEW-BRIDGE, 2026-12-08: a pull made while the record was blocked
