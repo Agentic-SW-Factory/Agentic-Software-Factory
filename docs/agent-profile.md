@@ -31,9 +31,9 @@ module lines only.
 
 ## Landing
 Landing is standing owner-approved work and needs no further go: the coordinator queues a verdict for
-every landing, then submits it. Before a landing, per branch, from the main checkout:
+every branch that needs a review, then submits it. Before a landing, per reviewed branch, from the main checkout:
 `python tools/verdict.py add -C <repo> --branch <branch> --tip <sha> --verdict LAND ...`
-(docs/gate-landing-policy.md "Strict paths"), then `python tools/land.py <branch> --expect-tip <sha> --reviewed-by <reviewer id> --submit` (the verdict's reviewer_id), then
+(docs/gate-landing-policy.md "Strict paths"), then `python tools/land.py <branch> --expect-tip <sha> --reviewed-by <reviewer id> --submit` (the verdict's reviewer_id; none queued: no `--reviewed-by`), then
 the `gate.py wait-result ... --kind land` command it prints, kept running in the background. A lander
 role may do the submit, wait and report for the coordinator. No agent merges or pushes, except
 that the coordinator may push the reviewed tip of a kit/ branch, only to run `gate.py external`,
@@ -46,11 +46,11 @@ in its own landing tree and pushes only when green (docs/gate-landing.md "Landin
 land` line with `LANDED `. `CONFLICT <branch> with main <sha>: the author merges main` goes back to
 the branch's author; any other verdict line (`NOT LANDED:`, `STUCK:`, `REFUSED:`, `BUSY:`, `NOT
 RUN:`, `USAGE:`, `GATE FAILED:`, `RERUN VOID:`) is reported as is, with the doc's recovery steps, and not retried. Batches allowed: up to
-`"landing".batch_max` branches (5 by default), each with its own reviewer, range and LAND verdict; never a
+`"landing".batch_max` branches (5 by default), each, where reviewed, with its own reviewer, range and LAND verdict; never a
 branch changing a strict path (docs/gate-landing.md "Batch").
 
 ## Review
-Every verdict, design and LAND, comes from a fresh analyst, never from the coordinator's own reading.
+What needs a review: docs/gate-landing-policy.md "Which changes need a review". Every verdict, design and LAND, comes from a fresh analyst, never from the coordinator's own reading.
 The kit's end-goal design is ARCHITECTURE.md: builders read it before their design, and the design review checks the design against it.
 Continue an agent 2-3 rounds per artefact, then reseed from a short written summary. Reseed a
 strong- or deep-tier coder whose context is above about 150k tokens.
@@ -64,7 +64,7 @@ hardcode a temp path.
 High: `boot/`, `kitlib/guard/`, `kitlib/gate/`, `kitlib/lock/`, `kitlib/lockmcp/`,
 `kitlib/hubmcp/`, `kitlib/mcpwire/`, `kitlib/commit/`, `kitlib/records/`, `kitlib/proc/`, `kitlib/git/`,
 `kitlib/backlog/`, `kitlib/hookrun/`, `kitlib/landing/`, `kitlib/ownerfiles/`, `kitlib/hubclient/`, `tools/land.py`, `tools/gate.py`, `hosts/*/adapter/`, `hosts/*/shell/hooks/`, `hosts/*/shell/hooks-plugin/`,
-`hosts/*/shell/agents/`, `content/roles/`, `content/skills/`. A High change gets a fresh reviewer before landing. Low: docs.
+`hosts/*/shell/agents/`, `content/roles/`, `content/skills/`. A High change that needs a review gets a fresh strong-tier reviewer. Low: docs.
 
 ## Moves and renames
 Behaviour-preserving only; no stub is left at an old path.

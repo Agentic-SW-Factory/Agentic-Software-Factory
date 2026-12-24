@@ -43,7 +43,7 @@ is taken and released. Never pre-empt a holder, except a scheduled run the lock 
   repository are deleted by the owner only.
 
 ## Risk map
-High-risk paths (a change there gets a stronger worker, except a small known-cause fix, and a fresh reviewer) and low-risk ones.
+High-risk paths (a change there gets a stronger worker, except a small known-cause fix, and a fresh strong-tier reviewer where a review is required) and low-risk ones.
 
 ## Moves and renames
 How to move or rename without changing behaviour.
@@ -63,7 +63,7 @@ deletes it:
   changing how the game looks or sounds is the owner's decision.
 - Never change gameplay, physics or netcode to make something look or sound better: report the
   conflict.
-- Generation sessions are recorded as keyword lines in the creative library's session records (`<kit>/knowledge/asset-generation/LIBRARY.md`), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
+- Generation sessions are recorded as keyword lines in the creative library's session records (knowledge/asset-generation/LIBRARY.md, pm-kit-creative), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
 - Asset policy: <where the repository keeps it>; anything it does not yet allow is the owner's decision.
 
 ## Audio
@@ -76,7 +76,7 @@ Each line is a default kept unless the owner deletes it:
 - Never wire a new sound into the game, or replace an existing one, unless the brief says to:
   changing how the game sounds is the owner's decision.
 - Never change gameplay, physics or netcode to make something sound better: report the conflict.
-- Generation sessions are recorded as keyword lines in the creative library's session records (`<kit>/knowledge/asset-generation/LIBRARY.md`), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
+- Generation sessions are recorded as keyword lines in the creative library's session records (knowledge/asset-generation/LIBRARY.md, pm-kit-creative), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
 - Asset policy: <where the repository keeps it>; anything it does not yet allow is the owner's decision.
 - Text to speech: announcer lines only.
 - Local music generation: music only (menu, match and victory themes, stingers over a few seconds),

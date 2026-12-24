@@ -57,8 +57,8 @@ on `main` and is never worked in; only the lander writes to it.
    never `git add -A` or `commit -a`, never stage, revert or delete a file you did not change. The
    subject says what changed and why. `--model` names the model you are actually running on,
    never the example's or the previous commit's; the tool writes the `Co-Authored-By` trailer.
-4. Done = reviewed, then the one gate (`python <kit>/tools/gate.py -C <worktree>`) green on the
-   reviewed tip when the coordinator asks, the docs it touches updated on the same branch.
+4. Done = reviewed where required, then the one gate (`python <kit>/tools/gate.py -C <worktree>`) green on the
+   final tip when the coordinator asks, the docs it touches updated on the same branch.
 5. Ready = report it and leave the branch alone. You do not merge, push or delete branches.
 6. Main moved: merge the exact hash the coordinator sent with `python <kit>/tools/sync_base.py -C <worktree> <hash> --model "<model name>"`
    (skill branch-sync; never local `main`, never a rebase), re-run the touched tests, report ready again.
@@ -67,11 +67,11 @@ on `main` and is never worked in; only the lander writes to it.
 
 ## Landing
 
-Standing owner-approved work: the coordinator, or the `pm-kit:lander` it dispatches, lands reviewed
-branches on `main` without asking each time. Only with the coordinator's review verdict queued for
-the exact tip (`<kit>/tools/verdict.py`), one at a time, by ONE bare call from the main checkout:
+Standing owner-approved work: the coordinator, or the `pm-kit:lander` it dispatches, lands branches,
+reviewed where required (skill branch-review), on `main` without asking each time. A reviewed one only
+with its verdict queued for the exact tip (`<kit>/tools/verdict.py`); one at a time, by ONE bare call from the main checkout:
 `python <kit>/tools/land.py -C <repo> <branch> --expect-tip <sha> --reviewed-by <reviewer id> --submit` (skill land-branch;
-the reviewer id of the queued verdict), then
+the reviewer id of the queued verdict; no verdict needed, no `--reviewed-by`), then
 the `gate.py wait-result` command it prints. It merges onto the main it finds at its turn, so no
 `--expect-main` is needed.
 No `cd` prefix, `Tee-Object`, pipe or chaining: the bare form is what the allow rule matches.

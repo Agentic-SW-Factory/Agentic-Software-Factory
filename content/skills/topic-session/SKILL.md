@@ -23,4 +23,4 @@ Plain owner-driven session (no agent), mark `topic`, named `topic-<slug>`: one r
 
 ## When the session reports
 
-Session runs touched tests, sends you branch, tip, results, records; one gate after review, on your ask. Take it as work: review, verdict, land, close. The session never lands.
+Session runs touched tests, sends branch, tip, results, records; asked: one final-tip gate after any review. Take it as work: review, verdict, land, close. Session never lands.

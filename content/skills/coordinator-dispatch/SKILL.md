@@ -22,13 +22,13 @@ description: Use as a coordinator before any dispatch - pulling the record, the 
 Fields:
 - Role: role; why raised (roster.md).
 - Record: ID, observed failure, done state; no unneeded machinery (option, tool, seam). Removal: what goes; done when net lines fall; nothing added to enforce it.
-- Design, where review is needed: design-doc section + "design first: report your design and wait for approval" (skill builder, step 3); small change: approved home, contract, files. Split or new class: never small, never set by docs; design (parts, one job each, dependency direction, net size) reviewed.
+- Design, only where one is needed (`<kit>/docs/gate-landing-policy.md` "Which changes need a review"): design-doc section + "design first: report your design and wait for approval" (skill builder, step 3); small change: approved home, contract, files. Split or new class: never small, never set by docs; design (parts, one job each, dependency direction, net size) reviewed.
 - Design review: its brief names the branch, the worktree and the record whose `## Design` it reviews. Before it, add-scope any `## Files` path the scope lacks. On its APPROVE you publish it with the record (skill branch-review, A.2); until then the guard refuses new source files.
 - Read: exact files, sections, ranges, `path:Symbol` entries, code/tool/test extended; doc topics, never pasted rules. No paths: ~35 builder calls.
 - Scope: their files; others' files, whose.
 - Risk: level; risk-map path or why higher (unlisted no reason).
 - Resources: assigned locks, ports, devices.
-- Tests: touched tests while building; no gate before review; one gate on reviewed tip after verdict.
+- Tests: touched tests while building; one gate, on the final tip, after any review.
 - Owner: where the owner's answer is kept (record's `## Owner answer`); never restated.
 - Limits: no land, merge or push (a remote worker pushes its own branch).
 
