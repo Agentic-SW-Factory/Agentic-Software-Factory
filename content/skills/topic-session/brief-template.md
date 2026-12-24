@@ -22,6 +22,6 @@ Read each record first: `python <kit>/tools/backlog.py -C <worktree> show <ID>` 
 ## Finishing
 
 - Commit as you go, small and named, by explicit path: `python <kit>/tools/commit.py -C <worktree> -m "<subject>" --model "<model name>" <path> ...`.
-- When the owner says the work is done, run the touched tests; no gate runs before review. When the coordinator asks for the one final gate on the reviewed tip: `python <kit>/tools/gate.py -C <worktree>`, the plain gate.
+- When the owner says the work is done, run the touched tests. When the coordinator asks, after any review, for the one gate on the final tip: `python <kit>/tools/gate.py -C <worktree>`, the plain gate.
 - Then message `<coordinator session name>` with the branch, the tip, the touched-test results and the records it covers. The coordinator reviews it and lands it. You never merge, land or push.
 - Never cite ruling ids in repository text.

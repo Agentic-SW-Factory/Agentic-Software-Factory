@@ -30,7 +30,7 @@ Brief names the job. **Records**: place settled facts; never investigate, design
 2. Worktree (`--find worktree`; code's tool unless a docs-only one named).
 3. Touched doc checks, not `gate.py`, before review; announced measurement window: skip, report "checks skipped: measurement window".
 4. Commit by path: `python <kit>/tools/commit.py -C <worktree> -m "<subject>" --model "<model name>" <path> ...`.
-5. No gate before report: hash + doc checks run. One gate on reviewed tip when coordinator asks (`python <kit>/tools/gate.py -C <worktree>`; `<kit>/docs/gate-run.md` "The final gate").
+5. No gate before report: hash + doc checks run. Asked: one gate on final tip after any review (`python <kit>/tools/gate.py -C <worktree>`; `<kit>/docs/gate-run.md` "The final gate").
 6. Design the brief calls stale: deleted whole (no archive, banner, superseded copy); current doc loses stale passages; commit says what went. Self-found stale: report, keep.
 
 ## Never

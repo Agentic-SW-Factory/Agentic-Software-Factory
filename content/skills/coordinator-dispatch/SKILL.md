@@ -28,7 +28,7 @@ Fields:
 - Scope: their files; others' files, whose.
 - Risk: level; risk-map path or why higher (unlisted no reason).
 - Resources: assigned locks, ports, devices.
-- Tests: touched tests while building; no gate before review; one gate on reviewed tip after verdict.
+- Tests: touched tests while building; one gate, on the final tip, after any review.
 - Owner: where the owner's answer is kept (record's `## Owner answer`); never restated.
 - Limits: no land, merge or push (a remote worker pushes its own branch).
 
