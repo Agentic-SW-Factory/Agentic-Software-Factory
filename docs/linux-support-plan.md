@@ -46,9 +46,9 @@ it was and is proved with the existing Windows suite.
     keeps it lingering, and restarts its user manager to wait until that is up. The steps reach
     `kitci` through the job's default shell, a wrapper the setup writes that passes only named
     environment variables. Its live proof: green run 51416301372 (`containment: strong (S1)`).
-    Red proof: run 51367403503, where the ratchet failed with `NEW FAILURE:` lines through the
-    `as-kitci` wrapper; before it, run 51096768825 (attempt 2) on the earlier self-hosted runner
-    job. On 2026-12-22 run 51187979593, on the self-hosted runner `kit-ci-runner` of that time,
+    Red proof: run 51096768825 (attempt 2), on the earlier self-hosted runner job. The hosted
+    job's red run 51367403503 came before the `as-kitci` wrapper: no red has been seen through
+    the wrapper as of 2026-12-24. On 2026-12-22 run 51187979593, on the self-hosted runner `kit-ci-runner` of that time,
     printed `containment: strong (S1)`.
 
 ## Other open work
